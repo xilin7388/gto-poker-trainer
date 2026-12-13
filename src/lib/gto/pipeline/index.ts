@@ -17,3 +17,9 @@ export {
 } from "./botPolicy";
 
 export { gradeHeroAction } from "./heroGrader";
+
+export {
+  type CoachingBullet,
+  type PlainEnglishCoaching,
+  buildPlainEnglishCoaching,
+} from "./plainEnglishCoach";

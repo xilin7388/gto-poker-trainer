@@ -285,6 +285,7 @@ export const RangeMatrix13x13: React.FC<RangeMatrix13x13Props> = ({
 export interface MacroStatsPanelProps {
   gtoResult: GTODecisionResult;
   blockerScore?: number | null;
+  toCall?: number;
 }
 
 function advantageBadgeColor(adv?: "Hero" | "Villain" | "Equal"): string {
@@ -293,13 +294,62 @@ function advantageBadgeColor(adv?: "Hero" | "Villain" | "Equal"): string {
   return "text-slate-300 bg-slate-800 border-slate-700";
 }
 
+function explainSPR(spr: number, street: string): string {
+  if (street === "PREFLOP" || spr > 13) {
+    return "Deep stacks relative to the pot — lots of room to play postflop; don't stack off lightly with one pair.";
+  }
+  if (spr >= 6) {
+    return "Medium-deep — strong top pairs play for value; two pair or sets play for stacks.";
+  }
+  if (spr >= 3) {
+    return "Medium-low — top pair with a strong kicker is often strong enough to commit.";
+  }
+  return "Low SPR (pot-committed) — strong top pairs and overpairs generally play for all-in.";
+}
+
+function explainPotOdds(potOdds: number | undefined, toCall?: number): string {
+  if ((toCall !== undefined && toCall <= 0) || !potOdds || potOdds <= 0) {
+    return "Nothing to call right now — checking is free.";
+  }
+  return `You need at least ${(potOdds * 100).toFixed(0)}% chance to win for a call to break even.`;
+}
+
+function explainMDF(mdf: number | undefined, street: string, spotId: string, toCall?: number): string {
+  const isUnopenedPreflop = street === "PREFLOP" && spotId.toLowerCase().includes("rfi");
+  if (isUnopenedPreflop) {
+    return "Applies when facing a bet or raise — no one has raised yet, so defend thresholds don't apply here.";
+  }
+  if ((toCall !== undefined && toCall <= 0) || mdf === undefined || mdf >= 0.999) {
+    return "Not facing a bet right now — no minimum defense required.";
+  }
+  return `Continue (call or raise) with at least the top ${(mdf * 100).toFixed(0)}% of your range so Villain can't profitably bluff you with any two cards.`;
+}
+
+function explainBoardTexture(texture?: string): string {
+  if (!texture) {
+    return "No community cards dealt yet — preflop decisions are driven by position, stack depth, and starting-hand strength.";
+  }
+  const t = texture.toLowerCase();
+  if (t.includes("monotone")) {
+    return "All three flop cards share a suit — flushes are already possible, so betting slows down and sizes shrink.";
+  }
+  if (t.includes("paired")) {
+    return "Paired boards are hard to hit — the player with the range advantage can c-bet small frequently.";
+  }
+  if (t.includes("wet") || t.includes("dynamic") || t.includes("connected")) {
+    return "Lots of straight/flush draws possible — strong hands bet larger for protection while medium hands check more.";
+  }
+  return "Few draws on this board — the preflop aggressor can usually c-bet frequently using a smaller size.";
+}
+
 /**
  * Live Macro & GTO Mathematical Invariants card.
- * Displays strictly computed solver/engine metrics (zero fabricated constants).
+ * Displays strictly computed solver/engine metrics with plain-English explanations.
  */
 export const MacroStatsPanel: React.FC<MacroStatsPanelProps> = ({
   gtoResult,
   blockerScore = null,
+  toCall,
 }) => {
   const heroRangeEq =
     gtoResult.heroRangeEquity !== undefined
@@ -314,8 +364,13 @@ export const MacroStatsPanel: React.FC<MacroStatsPanelProps> = ({
   const nutAdv = gtoResult.nutAdvantage ?? gtoResult.advice?.macroStats?.nutAdvantage ?? "Equal";
   const potOddsPct =
     gtoResult.potOdds !== undefined ? `${(gtoResult.potOdds * 100).toFixed(1)}%` : "0.0%";
-  const mdfPct =
-    gtoResult.mdf !== undefined ? `${(gtoResult.mdf * 100).toFixed(1)}%` : "100.0%";
+  const isUnopenedPreflop =
+    gtoResult.street === "PREFLOP" && gtoResult.spotId.toLowerCase().includes("rfi");
+  const mdfDisplay = isUnopenedPreflop
+    ? "N/A"
+    : gtoResult.mdf !== undefined
+    ? `${(gtoResult.mdf * 100).toFixed(1)}%`
+    : "100.0%";
   const handEqPct =
     gtoResult.handEquity !== undefined
       ? `${(gtoResult.handEquity * 100).toFixed(1)}%`
@@ -326,55 +381,102 @@ export const MacroStatsPanel: React.FC<MacroStatsPanelProps> = ({
   return (
     <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 text-slate-100 shadow-xl space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-xs font-bold uppercase tracking-wider text-indigo-400">
-          Macro &amp; GTO Math Stats
+        <div>
+          <div className="text-xs font-bold uppercase tracking-wider text-indigo-400">
+            Macro &amp; GTO Math Stats
+          </div>
+          <div className="text-[11px] text-slate-400">
+            Plain-English breakdown of the math behind this spot
+          </div>
         </div>
         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300">
-          {gtoResult.street} · {gtoResult.spotId}
+          {gtoResult.street}
         </span>
       </div>
 
-      {/* Primary Numeric Grid */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5">
-          <div className="text-[10px] uppercase text-slate-400">SPR</div>
-          <div className="text-base font-mono font-bold text-amber-300">
-            {gtoResult.spr.toFixed(2)}
+      {/* Primary Numeric Grid with Plain-English Explanations */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase text-slate-200">SPR</span>
+              <span className="text-[10px] text-slate-400 ml-1.5">Stack-to-Pot Ratio</span>
+            </div>
+            <div className="text-base font-mono font-bold text-amber-300">
+              {gtoResult.spr.toFixed(2)}
+            </div>
           </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            Effective stack ÷ pot size. {explainSPR(gtoResult.spr, gtoResult.street)}
+          </p>
         </div>
 
-        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5">
-          <div className="text-[10px] uppercase text-slate-400">Pot Odds</div>
-          <div className="text-base font-mono font-bold text-sky-300">
-            {potOddsPct}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase text-slate-200">Pot Odds</span>
+              <span className="text-[10px] text-slate-400 ml-1.5">Break-Even Equity</span>
+            </div>
+            <div className="text-base font-mono font-bold text-sky-300">
+              {potOddsPct}
+            </div>
           </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            {explainPotOdds(gtoResult.potOdds, toCall)}
+          </p>
         </div>
 
-        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5">
-          <div className="text-[10px] uppercase text-slate-400">MDF</div>
-          <div className="text-base font-mono font-bold text-emerald-300">
-            {mdfPct}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase text-slate-200">MDF</span>
+              <span className="text-[10px] text-slate-400 ml-1.5">Min. Defense Freq</span>
+            </div>
+            <div className="text-base font-mono font-bold text-emerald-300">
+              {mdfDisplay}
+            </div>
           </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            {explainMDF(gtoResult.mdf, gtoResult.street, gtoResult.spotId, toCall)}
+          </p>
         </div>
 
-        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5">
-          <div className="text-[10px] uppercase text-slate-400">
-            {handEqPct ? "Hand Equity" : "Blocker Score"}
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-1">
+          <div className="flex items-baseline justify-between gap-2">
+            <div>
+              <span className="text-[11px] font-bold uppercase text-slate-200">
+                {handEqPct ? "Hand Equity" : "Blocker Score"}
+              </span>
+              <span className="text-[10px] text-slate-400 ml-1.5">
+                {handEqPct ? "vs. Villain Range" : "Card Removal"}
+              </span>
+            </div>
+            <div className="text-base font-mono font-bold text-purple-300">
+              {handEqPct ??
+                (blockerScore !== null
+                  ? `${blockerScore >= 0 ? "+" : ""}${(blockerScore * 100).toFixed(1)}%`
+                  : "Postflop Only")}
+            </div>
           </div>
-          <div className="text-base font-mono font-bold text-purple-300">
-            {handEqPct ??
-              (blockerScore !== null
-                ? `${blockerScore >= 0 ? "+" : ""}${(blockerScore * 100).toFixed(1)}%`
-                : "N/A")}
-          </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            {handEqPct
+              ? `Your specific hand's estimated win rate against Villain's likely range${
+                  blockerScore !== null
+                    ? ` (Blocker score: ${blockerScore >= 0 ? "+" : ""}${(blockerScore * 100).toFixed(1)}% — positive means your cards block Villain's strongest hands).`
+                    : "."
+                }`
+              : blockerScore !== null
+              ? "How much your two cards remove Villain's strongest hands. Positive (+) = better bluff candidate; negative (−) = Villain has more strong hands left."
+              : "Measures whether your cards block Villain's strongest hands. Only applies postflop once community cards are dealt."}
+          </p>
         </div>
       </div>
 
-      {/* Range Equity & Advantages */}
+      {/* Range Equity & Board Texture */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-2">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">Hero vs Villain Range Equity</span>
+            <span className="font-bold text-slate-200">Hero vs. Villain Range Equity</span>
             <span className="font-mono text-slate-200">
               {heroRangeEq !== undefined ? `${heroRangeEq.toFixed(1)}%` : "—"} /{" "}
               {villainRangeEq !== undefined ? `${villainRangeEq.toFixed(1)}%` : "—"}
@@ -392,37 +494,41 @@ export const MacroStatsPanel: React.FC<MacroStatsPanelProps> = ({
               />
             </div>
           )}
-          <div className="flex items-center gap-2 pt-1 text-[10px]">
-            <span className={`px-1.5 py-0.5 rounded border font-semibold ${advantageBadgeColor(eqAdv)}`}>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            {gtoResult.street === "PREFLOP"
+              ? "Compares your entire possible range vs. Villain's range (not just your exact two cards). Preflop starts 50/50 until community cards shift who the board favors."
+              : "Compares how well your entire possible range hits this board vs. Villain's range (not just your exact two cards)."}
+          </p>
+          <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px]">
+            <span
+              className={`px-1.5 py-0.5 rounded border font-semibold ${advantageBadgeColor(eqAdv)}`}
+              title="Whose overall range wins more often on average on this board"
+            >
               Equity Adv: {eqAdv}
             </span>
-            <span className={`px-1.5 py-0.5 rounded border font-semibold ${advantageBadgeColor(nutAdv)}`}>
+            <span
+              className={`px-1.5 py-0.5 rounded border font-semibold ${advantageBadgeColor(nutAdv)}`}
+              title="Who can hold more of the very strongest hands (sets, straights, flushes) — lets that player bet larger"
+            >
               Nut Adv: {nutAdv}
             </span>
           </div>
+          <p className="text-[10px] text-slate-500 leading-snug">
+            <strong className="text-slate-400">Equity Adv</strong> = whose whole range is stronger on average.{" "}
+            <strong className="text-slate-400">Nut Adv</strong> = who can have more monster hands (sets/straights/flushes), allowing bigger bets.
+          </p>
         </div>
 
-        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-2.5 space-y-1.5">
+        <div className="bg-slate-900/90 border border-slate-800 rounded-lg p-3 space-y-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">Board Texture</span>
+            <span className="font-bold text-slate-200">Board Texture</span>
             <span className="font-mono text-amber-300">
               {gtoResult.boardTexture ?? "Preflop (No Board)"}
             </span>
           </div>
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">Card-Removal Blocker Score</span>
-            <span className="font-mono text-slate-200">
-              {blockerScore !== null
-                ? `${blockerScore >= 0 ? "+" : ""}${(blockerScore * 100).toFixed(1)}%`
-                : "Preflop / N/A"}
-            </span>
-          </div>
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-slate-400">Engine Source</span>
-            <span className="font-mono text-slate-400 truncate max-w-[180px]">
-              {gtoResult.sourceTag}
-            </span>
-          </div>
+          <p className="text-[11px] text-slate-400 leading-snug">
+            {explainBoardTexture(gtoResult.boardTexture)}
+          </p>
         </div>
       </div>
 
@@ -430,7 +536,7 @@ export const MacroStatsPanel: React.FC<MacroStatsPanelProps> = ({
       {cats && (
         <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-2.5">
           <div className="text-[10px] uppercase text-slate-400 mb-1.5">
-            Hero Range Composition
+            Hero Range Composition (What hands your range makes on this board)
           </div>
           <div className="grid grid-cols-5 gap-1.5 text-center font-mono text-[10px]">
             <div className="bg-slate-950 rounded p-1.5 border border-slate-800">

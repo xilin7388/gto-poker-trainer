@@ -26,7 +26,10 @@ import {
   type PreflopScenario,
 } from "../../lib/gto/preflop";
 import { calcBlockerScore } from "../../lib/gto/postflop";
-import { reconstructPlayerRange } from "../../lib/gto/pipeline";
+import {
+  buildPlainEnglishCoaching,
+  reconstructPlayerRange,
+} from "../../lib/gto/pipeline";
 import { MacroStatsPanel, RangeMatrix13x13 } from "./RangeMatrix13x13";
 
 const PREFLOP_ORDER_6MAX: Readonly<Record<Position6Max, number>> = {
@@ -267,6 +270,11 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
     );
   }, [view]);
 
+  const coaching = useMemo(
+    () => buildPlainEnglishCoaching(view, heroAction, gtoResult, grade, blockerScore),
+    [view, heroAction, gtoResult, grade, blockerScore]
+  );
+
   const sortedActions = useMemo(() => {
     const keys = Object.keys(gtoResult.freqs) as ActionType[];
     return keys
@@ -432,22 +440,75 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
                 </div>
               </div>
 
-              {/* Deterministic GTO Rationale */}
-              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
-                  Deterministic Solver Rationale
+              {/* Plain-English Coach & Solver Rationale */}
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
+                    Solver Rationale &amp; Plain-English Breakdown
+                  </div>
+                  <span className="text-[10px] font-mono text-slate-400">
+                    {gtoResult.spotId}
+                  </span>
                 </div>
-                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-                  {grade.explanation}
+
+                {/* Headline Verdict */}
+                <p className="text-xs sm:text-sm font-medium text-slate-100 leading-relaxed">
+                  {coaching.headline}
                 </p>
-                <div className="pt-1 flex flex-wrap gap-3 text-[11px] font-mono text-slate-400">
-                  <span>Spot: {gtoResult.spotId}</span>
+
+                {/* Why Bullets */}
+                {coaching.whyBullets.length > 0 && (
+                  <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+                      {coaching.whyHeading}
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
+                      {coaching.whyBullets.map((item, idx) => (
+                        <li key={idx} className="flex gap-2">
+                          <span className="text-indigo-400 mt-0.5">•</span>
+                          <span>
+                            <strong className="text-slate-100">{item.title}:</strong>{" "}
+                            {item.body}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Quick Adjustments */}
+                {coaching.quickAdjustments.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-slate-800/80">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-amber-400">
+                      Quick Adjustments
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
+                      {coaching.quickAdjustments.map((item, idx) => (
+                        <li key={idx} className="flex gap-2">
+                          <span className="text-amber-400 mt-0.5">→</span>
+                          <span>
+                            <strong className="text-slate-100">{item.title}:</strong>{" "}
+                            {item.body}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {/* Key Stats Strip (Preserved) */}
+                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-3 text-[11px] font-mono text-slate-400">
                   <span>SPR: {gtoResult.spr.toFixed(2)}</span>
                   {gtoResult.potOdds !== undefined && gtoResult.potOdds > 0 && (
                     <span>Pot Odds: {(gtoResult.potOdds * 100).toFixed(1)}%</span>
                   )}
-                  {gtoResult.mdf !== undefined && gtoResult.mdf < 1 && (
-                    <span>MDF: {(gtoResult.mdf * 100).toFixed(1)}%</span>
+                  {!(gtoResult.street === "PREFLOP" && gtoResult.spotId.toLowerCase().includes("rfi")) &&
+                    gtoResult.mdf !== undefined &&
+                    gtoResult.mdf < 1 && (
+                      <span>MDF: {(gtoResult.mdf * 100).toFixed(1)}%</span>
+                    )}
+                  {gtoResult.handEquity !== undefined && (
+                    <span>Hand Equity: {(gtoResult.handEquity * 100).toFixed(1)}%</span>
                   )}
                 </div>
               </div>
@@ -464,7 +525,11 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
           )}
 
           {activeTab === "macro" && (
-            <MacroStatsPanel gtoResult={gtoResult} blockerScore={blockerScore} />
+            <MacroStatsPanel
+              gtoResult={gtoResult}
+              blockerScore={blockerScore}
+              toCall={view.toCall}
+            />
           )}
         </div>
 

@@ -1,0 +1,572 @@
+import type {
+  ActionType,
+  CanonicalHand,
+  GTODecisionResult,
+  HeroActionGrade,
+  Position,
+  Position6Max,
+  PreflopFrequencies,
+} from "../../../types";
+import type { PlayerActionInput, PublicGameView } from "../../engine/types";
+import {
+  getPreflopRangeMatrix,
+  toCanonicalHand,
+  type PreflopScenario,
+} from "../preflop";
+
+export interface CoachingBullet {
+  title: string;
+  body: string;
+}
+
+export interface PlainEnglishCoaching {
+  headline: string;
+  whyHeading: string;
+  whyBullets: CoachingBullet[];
+  quickAdjustments: CoachingBullet[];
+}
+
+const RANK_ORDER = "23456789TJQKA";
+
+const POSITIONS_6MAX_ORDER: Position6Max[] = ["UTG", "HJ", "CO", "BTN", "SB", "BB"];
+
+const POSITION_NAMES: Record<Position, string> = {
+  UTG: "UTG (Under the Gun)",
+  HJ: "HJ (Hijack)",
+  CO: "CO (Cutoff)",
+  BTN: "BTN (Button)",
+  SB: "SB (Small Blind)",
+  BB: "BB (Big Blind)",
+  BTN_SB: "Button / Small Blind (Heads-Up)",
+};
+
+function rankValue(r: string): number {
+  return RANK_ORDER.indexOf(r);
+}
+
+interface ParsedHand {
+  canonical: CanonicalHand;
+  r1: string;
+  r2: string;
+  v1: number;
+  v2: number;
+  isPair: boolean;
+  isSuited: boolean;
+  isOffsuit: boolean;
+  gap: number;
+  isBroadway: boolean;
+  isAce: boolean;
+  isKing: boolean;
+}
+
+function parseCanonical(hand: CanonicalHand): ParsedHand {
+  const r1 = hand[0];
+  const r2 = hand[1];
+  const suffix = hand[2] ?? "";
+  const v1 = rankValue(r1);
+  const v2 = rankValue(r2);
+  return {
+    canonical: hand,
+    r1,
+    r2,
+    v1,
+    v2,
+    isPair: r1 === r2,
+    isSuited: suffix === "s",
+    isOffsuit: suffix === "o",
+    gap: Math.abs(v1 - v2),
+    isBroadway: v1 >= rankValue("T") && v2 >= rankValue("T"),
+    isAce: r1 === "A",
+    isKing: r1 === "K",
+  };
+}
+
+function formatActionPlain(action: ActionType, sizingBB?: number, bb?: number): string {
+  const dollar =
+    sizingBB && sizingBB > 0 && bb && bb > 0
+      ? ` ($${Math.round(sizingBB * bb)})`
+      : "";
+  switch (action) {
+    case "FOLD":
+      return "fold";
+    case "CHECK":
+      return "check";
+    case "CALL":
+      return "call";
+    case "LIMP":
+      return "limp";
+    case "BET":
+      return sizingBB && sizingBB > 0
+        ? `bet ${sizingBB.toFixed(1)}bb${dollar}`
+        : "bet";
+    case "RAISE":
+      return sizingBB && sizingBB > 0
+        ? `raise to ${sizingBB.toFixed(1)}bb${dollar}`
+        : "raise";
+    case "ALL_IN":
+      return "go all-in";
+    default:
+      return String(action).toLowerCase();
+  }
+}
+
+function getPlayersBehind6Max(pos: Position): Position6Max[] {
+  const idx = POSITIONS_6MAX_ORDER.indexOf(pos as Position6Max);
+  if (idx < 0) return [];
+  return POSITIONS_6MAX_ORDER.slice(idx + 1);
+}
+
+function inferScenarioFromSpotId(spotId: string): PreflopScenario {
+  const s = spotId.toLowerCase();
+  if (s.includes("5bet") || s.includes("jam")) return "FACING_5BET_JAM";
+  if (s.includes("4bet")) return "FACING_4BET";
+  if (s.includes("3bet")) return "FACING_3BET";
+  if (s.includes("iso")) return "FACING_ISO";
+  if (s.includes("limp")) return "FACING_LIMP";
+  if (s.includes("vs_") || s.includes("facing_rfi")) return "FACING_RFI";
+  return "RFI";
+}
+
+function getDominatorsDescription(h: ParsedHand): string {
+  if (h.isAce && !h.isPair) {
+    if (h.v2 <= rankValue("9")) {
+      return "stronger Aces (AT, AJ, AQ, AK)";
+    }
+    if (h.r2 === "T") return "better Aces (AJ, AQ, AK)";
+    if (h.r2 === "J") return "AQ and AK";
+  }
+  if (h.isKing && !h.isPair) {
+    if (h.v2 <= rankValue("9")) return "better Kings (KT–AK) and Ace-high hands";
+    return "AK, KQ, and pocket pairs";
+  }
+  if (h.r1 === "Q" && !h.isPair) {
+    return "better Queens (KQ, AQ) and stronger broadways";
+  }
+  if (h.r1 === "J" && !h.isPair) {
+    return "better Jacks (AJ, KJ, QJ) and overpairs";
+  }
+  return "stronger broadways and pocket pairs";
+}
+
+function safeLookupMatrix(params: {
+  mode: "6max" | "1v1";
+  heroPos: Position;
+  scenario: PreflopScenario;
+  effectiveStackBB: number;
+}): Record<CanonicalHand, PreflopFrequencies> | null {
+  try {
+    return getPreflopRangeMatrix(params);
+  } catch {
+    return null;
+  }
+}
+
+function buildPreflopCoaching(
+  view: PublicGameView,
+  heroAction: PlayerActionInput,
+  gtoResult: GTODecisionResult,
+  grade: HeroActionGrade,
+  hand: ParsedHand,
+  heroPos: Position,
+  effStackBB: number
+): PlainEnglishCoaching {
+  const bb = Math.max(view.bigBlind, 1);
+  const optimal = grade.optimalAction;
+  const optFreqPct = Math.round((gtoResult.freqs[optimal] ?? 0) * 100);
+  const scenario = inferScenarioFromSpotId(gtoResult.spotId);
+  const is6Max = view.mode === "6max";
+  const behind = is6Max ? getPlayersBehind6Max(heroPos) : [];
+  const openDollar =
+    gtoResult.recommendedSizingBB > 0
+      ? `$${Math.round(gtoResult.recommendedSizingBB * bb)}`
+      : `$${Math.round(2.5 * bb)}`;
+
+  const whyBullets: CoachingBullet[] = [];
+  const quickAdjustments: CoachingBullet[] = [];
+
+  // 1. Headline
+  let headline = "";
+  const posShort = heroPos === "BTN_SB" ? "the Button/SB (1v1)" : heroPos;
+  const modeLabel = is6Max ? "6-max" : "heads-up (1v1)";
+
+  if (optimal === "FOLD") {
+    const clearWord = optFreqPct >= 90 ? "a clear fold" : `mostly a fold (${optFreqPct}%)`;
+    if (heroAction.action === "LIMP") {
+      headline = `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Don't limp it either — limping invites a multiway pot with a hand that struggles to realize equity.`;
+    } else if (heroAction.action === "RAISE" || heroAction.action === "BET" || heroAction.action === "ALL_IN") {
+      headline = `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Raising here mostly gets called or 3-bet by stronger hands that dominate you.`;
+    } else if (heroAction.action === "CALL") {
+      headline = `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Calling puts chips in behind a stronger opening/raising range.`;
+    } else {
+      headline = `Good discipline — ${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Save your chips for a better spot, preferably in position.`;
+    }
+  } else if (optimal === "RAISE" || optimal === "ALL_IN") {
+    const optText = formatActionPlain(optimal, gtoResult.recommendedSizingBB, bb);
+    if (grade.tier === "OPTIMAL") {
+      headline = `Well played — ${hand.canonical} from ${posShort} is a profitable ${optText} (${optFreqPct}% GTO) at ${effStackBB}bb.`;
+    } else if (heroAction.action === "LIMP") {
+      headline = `${hand.canonical} from ${posShort} wants to ${optText}, not limp. Raising builds the pot with a strong holding and denies free equity to the blinds.`;
+    } else if (heroAction.action === "FOLD") {
+      headline = `Too tight — ${hand.canonical} from ${posShort} is strong enough to ${optText} (${optFreqPct}% GTO) rather than folding.`;
+    } else {
+      headline = `${hand.canonical} from ${posShort} prefers to ${optText} (${optFreqPct}% GTO) instead of ${formatActionPlain(heroAction.action)}.`;
+    }
+  } else if (optimal === "CALL" || optimal === "CHECK") {
+    const optText = formatActionPlain(optimal);
+    if (grade.tier === "OPTIMAL") {
+      headline = `Solid play — ${hand.canonical} from ${posShort} is a standard ${optText} (${optFreqPct}% GTO) in this spot.`;
+    } else if (heroAction.action === "FOLD") {
+      headline = `Don't fold ${hand.canonical} here — you have enough equity and playability to ${optText} (${optFreqPct}% GTO).`;
+    } else {
+      headline = `${hand.canonical} from ${posShort} plays best as a ${optText} (${optFreqPct}% GTO) here — keeping the pot controlled against a strong range.`;
+    }
+  } else if (optimal === "LIMP") {
+    headline = `In heads-up at ${effStackBB}bb, ${hand.canonical} on the Button/SB mixes in a limp (${optFreqPct}% GTO) to realize equity cheaply and protect your limping range.`;
+  } else {
+    headline = `${hand.canonical} from ${posShort}: GTO favors ${formatActionPlain(optimal, gtoResult.recommendedSizingBB, bb)} (${optFreqPct}%).`;
+  }
+
+  // 2. Why Heading
+  const whyHeading =
+    optimal === "FOLD"
+      ? "Why Folding Is the Right Call"
+      : optimal === "RAISE" || optimal === "ALL_IN"
+      ? "Why Raising Is the Right Play"
+      : optimal === "CALL"
+      ? "Why Calling Is the Right Play"
+      : optimal === "LIMP"
+      ? "Why Limping Fits Here"
+      : `Why ${optimal} Is Optimal`;
+
+  // 3. Position bullet
+  if (is6Max && scenario === "RFI") {
+    if (behind.length >= 4) {
+      whyBullets.push({
+        title: "Position disadvantage",
+        body: `You are acting early from ${POSITION_NAMES[heroPos]} with ${behind.length} players left behind you (${behind.join(", ")}) who can wake up with strong hands or 3-bet you, leaving you out of position postflop most of the time.`,
+      });
+    } else if (behind.length === 3) {
+      whyBullets.push({
+        title: "Late-middle position (CO)",
+        body: `With only 3 players left (${behind.join(", ")}), your opening range widens noticeably — though you still face the Button and both blinds.`,
+      });
+    } else if (heroPos === "BTN") {
+      whyBullets.push({
+        title: "Maximum positional advantage",
+        body: `On the Button you only have the blinds left to act and you'll have position on every postflop street, letting you profitably open a wide range.`,
+      });
+    } else if (heroPos === "SB") {
+      whyBullets.push({
+        title: "Blind vs. Blind dynamics",
+        body: `Only the Big Blind is left behind you, but you'll be out of position for the entire hand — so 6-max GTO prefers a raise-or-fold strategy rather than open-limping.`,
+      });
+    }
+  } else if (!is6Max) {
+    whyBullets.push({
+      title: "Heads-Up (1v1) ranges are much wider",
+      body:
+        heroPos === "BTN_SB"
+          ? `With only one opponent, you have position postflop and can profitably play most hands via a mix of raises and limps — folding only the very weakest offsuit holdings.`
+          : `In the Big Blind you already have 1bb invested and get great pot odds to defend against a wide Button opening range.`,
+    });
+  } else if (scenario === "FACING_RFI") {
+    whyBullets.push({
+      title: "Facing an open-raise",
+      body: `The opener already showed strength. ${
+        heroPos === "BB"
+          ? "In the Big Blind you get a discount to close the action, so suited and connected hands defend well, while weak dominated offsuit hands still fold."
+          : "With players still behind you who could squeeze, you need a tighter, higher-equity range to continue."
+      }`,
+    });
+  } else if (scenario === "FACING_3BET" || scenario === "FACING_4BET" || scenario === "FACING_5BET_JAM") {
+    whyBullets.push({
+      title: "Narrow, polarized re-raising ranges",
+      body: `Once the pot is 3-bet or 4-bet, opponent ranges are heavily weighted toward premium pairs and big broadways — hands with poor equity or domination issues bleed chips quickly.`,
+    });
+  }
+
+  // 4. Hand-specific playability & domination bullet
+  if (optimal === "FOLD") {
+    if (hand.isOffsuit && (hand.isAce || hand.isKing || hand.r1 === "Q" || hand.r1 === "J")) {
+      whyBullets.push({
+        title: "Dominated kicker",
+        body: `Playing ${hand.canonical} here frequently runs into ${getDominatorsDescription(hand)} that dominate your kicker — when you flop top pair, you often lose a big pot to a better kicker.`,
+      });
+      whyBullets.push({
+        title: "Weak postflop playability",
+        body: `Offsuit ${hand.isAce ? "aces" : "broadways"} with medium or low kickers can't make flushes, rarely make straights, and create awkward top-pair spots out of position.`,
+      });
+    } else if (hand.isPair) {
+      whyBullets.push({
+        title: "Reverse implied odds & set-mining",
+        body: `Small pocket pairs (${hand.canonical}) struggle when they miss a set and face aggression across multiple streets, especially out of position or facing large raises.`,
+      });
+    } else {
+      whyBullets.push({
+        title: "Low raw equity & poor realization",
+        body: `${hand.canonical} makes weak pairs too often and doesn't have enough high-card strength or ${hand.isSuited ? "nut-potential" : "suited/straight connectivity"} to justify putting chips in here.`,
+      });
+    }
+  } else if (optimal === "RAISE" || optimal === "ALL_IN") {
+    if (hand.isPair && hand.v1 >= rankValue("T")) {
+      whyBullets.push({
+        title: "Premium value hand",
+        body: `${hand.canonical} is far ahead of opponent continuing ranges — raising builds the pot for value and charges weaker hands to see a flop.`,
+      });
+    } else if (hand.isSuited && hand.isAce) {
+      whyBullets.push({
+        title: "Nut-flush potential & Ace blocker",
+        body: `${hand.canonical} holds an Ace (blocking opponent AA/AK combos) and can flop nut-flush draws that play profitably across multiple streets.`,
+      });
+    } else if (hand.isSuited) {
+      whyBullets.push({
+        title: "Strong suited playability",
+        body: `Being suited adds flush-draw equity and board coverage, allowing ${hand.canonical} to realize equity smoothly postflop.`,
+      });
+    } else if (hand.isBroadway) {
+      whyBullets.push({
+        title: "High-card strength & blockers",
+        body: `${hand.canonical} makes strong top pairs and blocks opponents' premium broadway and pocket-pair holdings.`,
+      });
+    } else if (effStackBB <= 18) {
+      whyBullets.push({
+        title: "Short-stack fold equity",
+        body: `At ${effStackBB}bb effective, stealing the blinds adds a large percentage to your stack — pushing or raising profitably exploits fold equity.`,
+      });
+    }
+  } else if (optimal === "CALL") {
+    whyBullets.push({
+      title: "Strong equity realization as a call",
+      body: `${hand.canonical} plays well seeing a flop at this price — it keeps weaker hands in Villain's range without bloating the pot into a 3-bet/4-bet spot where you'd be dominated.`,
+    });
+  }
+
+  // 5. Why Hero's specific deviation hurts (if not optimal)
+  if (grade.tier !== "OPTIMAL") {
+    if (heroAction.action === "LIMP" && is6Max) {
+      whyBullets.push({
+        title: "Why limping hurts in 6-max",
+        body: `Open-limping lets players behind isolate you with a raise or see a cheap multiway flop. Hands that aren't strong enough to raise to ${openDollar} should simply fold.`,
+      });
+    } else if (
+      (heroAction.action === "RAISE" || heroAction.action === "BET") &&
+      optimal === "FOLD"
+    ) {
+      whyBullets.push({
+        title: "Why raising loses chips here",
+        body: `Raising to ${openDollar} with ${hand.canonical} mostly gets called or 3-bet by hands that crush you, while worse hands fold.`,
+      });
+    } else if (heroAction.action === "ALL_IN" && optimal !== "ALL_IN") {
+      whyBullets.push({
+        title: "Over-shoving risks too much",
+        body: `Shoving all-in at ${effStackBB}bb only gets called by the very top of opponents' ranges, turning a manageable spot into a negative-EV jam.`,
+      });
+    }
+  }
+
+  // 6. Live Solver-Backed Quick Adjustments (suited twin + later position + table exploit)
+  if (hand.isOffsuit && !hand.isPair) {
+    const suitedTwin = `${hand.r1}${hand.r2}s` as CanonicalHand;
+    const currentMat = safeLookupMatrix({
+      mode: view.mode,
+      heroPos,
+      scenario,
+      effectiveStackBB: effStackBB,
+    });
+    const twinFreqs = currentMat?.[suitedTwin];
+    if (twinFreqs) {
+      const twinContinue =
+        (twinFreqs.raise ?? 0) +
+        (twinFreqs.allIn ?? 0) +
+        (twinFreqs.call ?? 0) +
+        (twinFreqs.limp ?? 0);
+      if (optimal === "FOLD" && twinContinue >= 0.4) {
+        quickAdjustments.push({
+          title: `Suited vs. offsuit (${suitedTwin} vs. ${hand.canonical})`,
+          body: `${suitedTwin} is playable here (${Math.round(twinContinue * 100)}% continue) thanks to its flush equity, whereas ${hand.canonical} is a fold.`,
+        });
+      }
+    }
+  }
+
+  if (is6Max && scenario === "RFI" && optimal === "FOLD" && (heroPos === "UTG" || heroPos === "HJ")) {
+    const coMat = safeLookupMatrix({ mode: "6max", heroPos: "CO", scenario: "RFI", effectiveStackBB: effStackBB });
+    const btnMat = safeLookupMatrix({ mode: "6max", heroPos: "BTN", scenario: "RFI", effectiveStackBB: effStackBB });
+    const coRaise = (coMat?.[hand.canonical]?.raise ?? 0) + (coMat?.[hand.canonical]?.allIn ?? 0);
+    const btnRaise = (btnMat?.[hand.canonical]?.raise ?? 0) + (btnMat?.[hand.canonical]?.allIn ?? 0);
+    if (coRaise >= 0.5 && btnRaise >= 0.5) {
+      quickAdjustments.push({
+        title: "In later position",
+        body: `If folded to you in the CO or BTN, ${hand.canonical} turns into a clear open-raise (${Math.round(btnRaise * 100)}% on the Button).`,
+      });
+    } else if (btnRaise >= 0.5) {
+      quickAdjustments.push({
+        title: "In later position",
+        body: `If folded to you on the Button, ${hand.canonical} becomes a profitable open-raise (${Math.round(btnRaise * 100)}%).`,
+      });
+    }
+  }
+
+  if (is6Max && scenario === "RFI" && optimal === "FOLD") {
+    quickAdjustments.push({
+      title: "Against passive tables",
+      body: `If players behind rarely 3-bet and play very passively, you can occasionally widen your opens slightly — though strict GTO from ${heroPos} still folds ${hand.canonical} and waits for a better spot.`,
+    });
+  }
+
+  return { headline, whyHeading, whyBullets, quickAdjustments };
+}
+
+function describeBoardTexturePlain(texture?: string): string {
+  if (!texture) return "this board";
+  const t = texture.toLowerCase();
+  if (t.includes("monotone")) {
+    return `a monotone (${texture}) board where flushes are already possible, so betting ranges tighten up and slow down`;
+  }
+  if (t.includes("paired")) {
+    return `a paired (${texture}) board where fewer strong hands exist, favoring small, frequent continuation bets from the range-advantage player`;
+  }
+  if (t.includes("wet") || t.includes("dynamic") || t.includes("connected")) {
+    return `a wet, draw-heavy (${texture}) board where equities shift dramatically on future cards — strong hands bet larger for protection while medium hands check more often`;
+  }
+  return `a dry, static (${texture}) board with few draws, where the player with the range advantage can bet frequently with smaller sizings`;
+}
+
+function buildPostflopCoaching(
+  view: PublicGameView,
+  heroAction: PlayerActionInput,
+  gtoResult: GTODecisionResult,
+  grade: HeroActionGrade,
+  hand: ParsedHand | null,
+  blockerScore: number | null
+): PlainEnglishCoaching {
+  const bb = Math.max(view.bigBlind, 1);
+  const optimal = grade.optimalAction;
+  const optFreqPct = Math.round((gtoResult.freqs[optimal] ?? 0) * 100);
+  const street = gtoResult.street.charAt(0) + gtoResult.street.slice(1).toLowerCase();
+  const handLabel = hand ? hand.canonical : "Your hand";
+  const handEqPct =
+    gtoResult.handEquity !== undefined ? Math.round(gtoResult.handEquity * 100) : null;
+  const potOddsPct =
+    gtoResult.potOdds !== undefined && gtoResult.potOdds > 0
+      ? Math.round(gtoResult.potOdds * 100)
+      : null;
+
+  const optText = formatActionPlain(optimal, gtoResult.recommendedSizingBB, bb);
+  const headline =
+    grade.tier === "OPTIMAL"
+      ? `Nice ${street.toLowerCase()} play — ${handLabel} favors ${optText} (${optFreqPct}% GTO) on this board.`
+      : `On the ${street.toLowerCase()}, ${handLabel} plays best as a ${optText} (${optFreqPct}% GTO) rather than ${formatActionPlain(heroAction.action)}.`;
+
+  const whyHeading = `Why ${optimal} Fits This ${street}`;
+  const whyBullets: CoachingBullet[] = [];
+  const quickAdjustments: CoachingBullet[] = [];
+
+  // 1. Hand equity vs pot odds
+  if (handEqPct !== null) {
+    if (potOddsPct !== null && view.toCall > 0) {
+      const ahead = handEqPct >= potOddsPct;
+      whyBullets.push({
+        title: "Your hand equity vs. pot odds",
+        body: `Your hand has roughly ${handEqPct}% equity against Villain's likely range, and calling requires ${potOddsPct}% to break even. ${
+          ahead
+            ? "You have enough equity to continue profitably."
+            : "You are getting worse odds than your hand's equity, which makes calling unprofitable unless you have strong implied odds."
+        }`,
+      });
+    } else {
+      whyBullets.push({
+        title: "Hand strength vs. Villain's range",
+        body:
+          handEqPct >= 65
+            ? `With ~${handEqPct}% equity against Villain's range, you have a strong value hand that wants to build the pot.`
+            : handEqPct >= 40
+            ? `With ~${handEqPct}% equity, you hold a medium-strength hand or solid draw — mixing checks and selective bets keeps your range protected.`
+            : `With ~${handEqPct}% equity, your hand is behind most of Villain's continuing range, so you either check/fold or use it selectively as a bluff with good blockers.`,
+      });
+    }
+  }
+
+  // 2. Board texture & range advantage
+  const eqAdv = gtoResult.equityAdvantage ?? "Equal";
+  const nutAdv = gtoResult.nutAdvantage ?? "Equal";
+  whyBullets.push({
+    title: "Board texture & range advantage",
+    body: `This is ${describeBoardTexturePlain(gtoResult.boardTexture)}. ${
+      eqAdv === "Hero"
+        ? "Your overall range hits this board harder than Villain's, letting you apply pressure."
+        : eqAdv === "Villain"
+        ? "Villain's range connects better with this board overall, so you should play more defensively and check more often."
+        : "Both ranges connect similarly with this board, so hand strength and position drive the decision."
+    }${nutAdv === "Hero" ? " You also hold the nut advantage (more top-end monsters), supporting larger bet sizes." : ""}`,
+  });
+
+  // 3. Blocker / SPR context
+  if (blockerScore !== null && Math.abs(blockerScore) >= 0.03) {
+    whyBullets.push({
+      title: "Card blockers",
+      body:
+        blockerScore > 0
+          ? `Your cards remove some of Villain's strongest calling hands (+${(blockerScore * 100).toFixed(1)}% blocker score), making bluffs or thin pressure more effective.`
+          : `Your cards unblock Villain's strongest value hands (${(blockerScore * 100).toFixed(1)}% blocker score), so bluffing here gets called too often.`,
+    });
+  }
+
+  if (gtoResult.spr <= 3.5) {
+    quickAdjustments.push({
+      title: `Low SPR (${gtoResult.spr.toFixed(1)})`,
+      body: `With very little stack left compared to the pot, strong top pairs and overpairs are generally pot-committed and play for stacks.`,
+    });
+  } else if (gtoResult.spr >= 10) {
+    quickAdjustments.push({
+      title: `Deep SPR (${gtoResult.spr.toFixed(1)})`,
+      body: `Stacks are still very deep relative to the pot — avoid stacking off lightly with one-pair hands against heavy turn or river raises.`,
+    });
+  }
+
+  return { headline, whyHeading, whyBullets, quickAdjustments };
+}
+
+/**
+ * Generates a structured, plain-English poker coaching explanation grounded
+ * directly in the live GTO strategy vector, preflop matrices, and postflop math.
+ */
+export function buildPlainEnglishCoaching(
+  view: PublicGameView,
+  heroAction: PlayerActionInput,
+  gtoResult: GTODecisionResult,
+  grade: HeroActionGrade,
+  blockerScore: number | null = null
+): PlainEnglishCoaching {
+  const bb = Math.max(view.bigBlind, 1);
+  const hero = view.players.find((p) => p.id === view.viewerPlayerId);
+  const heroPos: Position =
+    hero?.position ?? view.viewerPosition ?? (view.mode === "1v1" ? "BTN_SB" : "BTN");
+  const effStackBB = Math.max(10, Math.round(view.effectiveStack / bb));
+
+  const parsedHand =
+    view.viewerHoleCards && view.viewerHoleCards.length === 2
+      ? parseCanonical(toCanonicalHand([view.viewerHoleCards[0], view.viewerHoleCards[1]]))
+      : null;
+
+  if (gtoResult.street === "PREFLOP" && parsedHand) {
+    return buildPreflopCoaching(
+      view,
+      heroAction,
+      gtoResult,
+      grade,
+      parsedHand,
+      heroPos,
+      effStackBB
+    );
+  }
+
+  return buildPostflopCoaching(
+    view,
+    heroAction,
+    gtoResult,
+    grade,
+    parsedHand,
+    blockerScore
+  );
+}
