@@ -296,10 +296,24 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
       .sort((a, b) => b.freq - a.freq);
   }, [gtoResult, heroAction.action]);
 
+  const bb = Math.max(view.bigBlind, 1);
+
   const heroActionLabel =
     heroAction.amount && (heroAction.action === "BET" || heroAction.action === "RAISE" || heroAction.action === "ALL_IN")
-      ? `${heroAction.action} to $${heroAction.amount}`
+      ? `${heroAction.action} to $${heroAction.amount} (${(heroAction.amount / bb).toFixed(1)}bb)`
       : heroAction.action;
+
+  const optimalDollars =
+    grade.optimalSizingBB && grade.optimalSizingBB > 0
+      ? Math.round(grade.optimalSizingBB * bb)
+      : 0;
+
+  const optimalActionLabel =
+    grade.optimalSizingBB &&
+    grade.optimalSizingBB > 0 &&
+    (grade.optimalAction === "BET" || grade.optimalAction === "RAISE")
+      ? `${grade.optimalAction} to $${optimalDollars} (${grade.optimalSizingBB.toFixed(1)}bb)`
+      : grade.optimalAction;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
@@ -320,10 +334,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
               <span className="text-slate-500 mx-1.5">·</span>
               GTO Optimal:{" "}
               <span className="font-mono text-emerald-300">
-                {grade.optimalAction}
-                {grade.optimalSizingBB && grade.optimalSizingBB > 0 && (grade.optimalAction === "BET" || grade.optimalAction === "RAISE")
-                  ? ` (${grade.optimalSizingBB.toFixed(1)}bb)`
-                  : ""}
+                {optimalActionLabel}
               </span>
             </div>
           </div>
