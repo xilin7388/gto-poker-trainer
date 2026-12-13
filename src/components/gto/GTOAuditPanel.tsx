@@ -240,7 +240,16 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
   onUndo,
 }) => {
   const [activeTab, setActiveTab] = useState<"audit" | "matrix" | "macro">("audit");
-  const tierStyle = TIER_STYLES[grade.tier];
+  const isOffFreqLowLoss =
+    grade.tier === "OPTIMAL" &&
+    heroAction.action !== grade.optimalAction &&
+    grade.actionFrequency < 0.05;
+  const tierStyle = isOffFreqLowLoss
+    ? {
+        ...TIER_STYLES.INACCURACY,
+        label: "CLOSE (OFF-FREQ)",
+      }
+    : TIER_STYLES[grade.tier];
 
   const heroCanonical: CanonicalHand | null = useMemo(() => {
     if (view.viewerHoleCards && view.viewerHoleCards.length === 2) {

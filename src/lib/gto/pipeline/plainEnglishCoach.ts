@@ -202,8 +202,11 @@ function buildPreflopCoaching(
     }
   } else if (optimal === "RAISE" || optimal === "ALL_IN") {
     const optText = formatActionPlain(optimal, gtoResult.recommendedSizingBB, bb);
-    if (grade.tier === "OPTIMAL") {
+    const heroMatched = heroAction.action === optimal || (heroAction.action === "BET" && optimal === "RAISE");
+    if (heroMatched && grade.tier === "OPTIMAL") {
       headline = `Well played — ${hand.canonical} from ${posShort} is a profitable ${optText} (${optFreqPct}% GTO) at ${effStackBB}bb.`;
+    } else if (!heroMatched && grade.actionFrequency >= 0.1) {
+      headline = `Valid mixed line — ${hand.canonical} from ${posShort} uses ${formatActionPlain(heroAction.action)} ${Math.round(grade.actionFrequency * 100)}% of the time (primary GTO play is ${optText} at ${optFreqPct}%).`;
     } else if (heroAction.action === "LIMP") {
       headline = `${hand.canonical} from ${posShort} wants to ${optText}, not limp. Raising builds the pot with a strong holding and denies free equity to the blinds.`;
     } else if (heroAction.action === "FOLD") {
@@ -213,8 +216,11 @@ function buildPreflopCoaching(
     }
   } else if (optimal === "CALL" || optimal === "CHECK") {
     const optText = formatActionPlain(optimal);
-    if (grade.tier === "OPTIMAL") {
+    const heroMatched = heroAction.action === optimal;
+    if (heroMatched && grade.tier === "OPTIMAL") {
       headline = `Solid play — ${hand.canonical} from ${posShort} is a standard ${optText} (${optFreqPct}% GTO) in this spot.`;
+    } else if (!heroMatched && grade.actionFrequency >= 0.1) {
+      headline = `Valid mixed line — ${hand.canonical} from ${posShort} uses ${formatActionPlain(heroAction.action)} ${Math.round(grade.actionFrequency * 100)}% of the time (primary GTO play is ${optText} at ${optFreqPct}%).`;
     } else if (heroAction.action === "FOLD") {
       headline = `Don't fold ${hand.canonical} here — you have enough equity and playability to ${optText} (${optFreqPct}% GTO).`;
     } else {
@@ -453,10 +459,20 @@ function buildPostflopCoaching(
       : null;
 
   const optText = formatActionPlain(optimal, gtoResult.recommendedSizingBB, bb);
-  const headline =
-    grade.tier === "OPTIMAL"
-      ? `Nice ${street.toLowerCase()} play — ${handLabel} favors ${optText} (${optFreqPct}% GTO) on this board.`
-      : `On the ${street.toLowerCase()}, ${handLabel} plays best as a ${optText} (${optFreqPct}% GTO) rather than ${formatActionPlain(heroAction.action)}.`;
+  const heroText = formatActionPlain(heroAction.action);
+  const heroMatchedOptimal = heroAction.action === optimal;
+  const heroFreqPct = Math.round(grade.actionFrequency * 100);
+
+  let headline: string;
+  if (heroMatchedOptimal && grade.tier === "OPTIMAL") {
+    headline = `Nice ${street.toLowerCase()} play — ${handLabel} favors ${optText} (${optFreqPct}% GTO) on this board.`;
+  } else if (!heroMatchedOptimal && grade.actionFrequency >= 0.1) {
+    headline = `Valid mixed ${street.toLowerCase()} line — ${handLabel} uses ${heroText} ${heroFreqPct}% of the time here (primary GTO play is ${optText} at ${optFreqPct}%).`;
+  } else if (grade.tier === "OPTIMAL") {
+    headline = `Close in EV, but off-strategy — you chose ${heroText} (${heroFreqPct}% GTO, -${grade.evLossBB.toFixed(2)}bb), while ${handLabel} favors ${optText} (${optFreqPct}% GTO) on this board.`;
+  } else {
+    headline = `On the ${street.toLowerCase()}, ${handLabel} plays best as a ${optText} (${optFreqPct}% GTO) rather than ${heroText} (${heroFreqPct}% GTO).`;
+  }
 
   const whyHeading = `Why ${optimal} Fits This ${street}`;
   const whyBullets: CoachingBullet[] = [];
