@@ -222,11 +222,13 @@ const PokerChipsVisual: React.FC<{ amount: number }> = ({ amount }) => {
 const PlayingCard: React.FC<{
   card?: Card | null;
   hidden?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: "xs" | "sm" | "md" | "lg";
   highlight?: boolean;
 }> = ({ card, hidden = false, size = "md", highlight = false }) => {
   const dims =
-    size === "sm"
+    size === "xs"
+      ? "w-7 h-10 text-[10px] rounded"
+      : size === "sm"
       ? "w-9 h-12 text-xs rounded-md"
       : size === "lg"
       ? "w-14 h-20 text-base rounded-xl"
@@ -238,7 +240,7 @@ const PlayingCard: React.FC<{
         className={`${dims} bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 border border-indigo-400/40 shadow-lg flex items-center justify-center select-none`}
       >
         <div className="w-[75%] h-[78%] rounded border border-indigo-400/30 bg-[radial-gradient(circle_at_center,rgba(99,102,241,0.35),transparent_70%)] flex items-center justify-center">
-          <span className="text-[10px] font-black text-indigo-300/70">GTO</span>
+          <span className={`${size === "xs" ? "text-[7px]" : "text-[10px]"} font-black text-indigo-300/70`}>GTO</span>
         </div>
       </div>
     );
@@ -348,6 +350,44 @@ const DEALER_PUCK_POSITIONS_6MAX: Array<{ left: string; top: string }> = [
 const DEALER_PUCK_POSITIONS_1V1: Array<{ left: string; top: string }> = [
   { left: "61%", top: "76%" }, // Seat 0: Hero
   { left: "39%", top: "24%" }, // Seat 1: GTO Bot
+];
+
+// Portrait-optimized mobile coordinates (< 640px) to prevent edge clipping and center overlaps
+const SEAT_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
+  { left: "50%", top: "87%" }, // Seat 0: Hero (bottom center)
+  { left: "16%", top: "67%" }, // Seat 1: Bottom-Left
+  { left: "16%", top: "27%" }, // Seat 2: Top-Left
+  { left: "50%", top: "11%" }, // Seat 3: Top-Center
+  { left: "84%", top: "27%" }, // Seat 4: Top-Right
+  { left: "84%", top: "67%" }, // Seat 5: Bottom-Right
+];
+
+const FELT_CHIP_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
+  { left: "50%", top: "70%" }, // Seat 0: Hero
+  { left: "31%", top: "61%" }, // Seat 1: Bottom-Left
+  { left: "31%", top: "35%" }, // Seat 2: Top-Left
+  { left: "50%", top: "25%" }, // Seat 3: Top-Center
+  { left: "69%", top: "35%" }, // Seat 4: Top-Right
+  { left: "69%", top: "61%" }, // Seat 5: Bottom-Right
+];
+
+const DEALER_PUCK_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
+  { left: "69%", top: "80%" }, // Seat 0: Hero
+  { left: "31%", top: "70%" }, // Seat 1: Bottom-Left
+  { left: "31%", top: "23%" }, // Seat 2: Top-Left
+  { left: "69%", top: "16%" }, // Seat 3: Top-Center
+  { left: "69%", top: "23%" }, // Seat 4: Top-Right
+  { left: "69%", top: "70%" }, // Seat 5: Bottom-Right
+];
+
+const FELT_CHIP_POSITIONS_1V1_MOBILE: Array<{ left: string; top: string }> = [
+  { left: "50%", top: "69%" }, // Seat 0: Hero
+  { left: "50%", top: "29%" }, // Seat 1: GTO Bot
+];
+
+const DEALER_PUCK_POSITIONS_1V1_MOBILE: Array<{ left: string; top: string }> = [
+  { left: "69%", top: "78%" }, // Seat 0: Hero
+  { left: "31%", top: "22%" }, // Seat 1: GTO Bot
 ];
 
 function getSeatActionPill(
@@ -1123,11 +1163,43 @@ export default function App() {
       });
   }, [legalActions, tableState.stage, tableState.pot]);
 
-  const seatCoords = mode === "6max" ? SEAT_POSITIONS_6MAX : SEAT_POSITIONS_1V1;
+  const [isMobile, setIsMobile] = useState<boolean>(() =>
+    typeof window !== "undefined"
+      ? window.matchMedia("(max-width: 639px)").matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const mq = window.matchMedia("(max-width: 639px)");
+    const handler = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    setIsMobile(mq.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
+
+  const seatCoords =
+    mode === "6max"
+      ? isMobile
+        ? SEAT_POSITIONS_6MAX_MOBILE
+        : SEAT_POSITIONS_6MAX
+      : SEAT_POSITIONS_1V1;
   const feltChipCoords =
-    mode === "6max" ? FELT_CHIP_POSITIONS_6MAX : FELT_CHIP_POSITIONS_1V1;
+    mode === "6max"
+      ? isMobile
+        ? FELT_CHIP_POSITIONS_6MAX_MOBILE
+        : FELT_CHIP_POSITIONS_6MAX
+      : isMobile
+      ? FELT_CHIP_POSITIONS_1V1_MOBILE
+      : FELT_CHIP_POSITIONS_1V1;
   const dealerPuckCoords =
-    mode === "6max" ? DEALER_PUCK_POSITIONS_6MAX : DEALER_PUCK_POSITIONS_1V1;
+    mode === "6max"
+      ? isMobile
+        ? DEALER_PUCK_POSITIONS_6MAX_MOBILE
+        : DEALER_PUCK_POSITIONS_6MAX
+      : isMobile
+      ? DEALER_PUCK_POSITIONS_1V1_MOBILE
+      : DEALER_PUCK_POSITIONS_1V1;
   const activeReplayerStep = decisionSteps[replayStepIdx] ?? null;
 
   return (
@@ -1224,10 +1296,10 @@ export default function App() {
             <button
               type="button"
               onClick={handleTopUp}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] sm:text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
               title="Top up all stacks to full buy-in"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               Top-Up
             </button>
 
@@ -1235,9 +1307,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowLiveGtoModal(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-[11px] sm:text-xs font-semibold text-indigo-300 transition-colors cursor-pointer"
             >
-              <Grid3X3 className="w-3.5 h-3.5" />
+              <Grid3X3 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               Range &amp; Stats
             </button>
 
@@ -1245,14 +1317,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAuditGateEnabled((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
                 auditGateEnabled
                   ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
                   : "bg-slate-900 border-slate-700 text-slate-400"
               }`}
               title="Toggle per-action GTO Decision Audit Gate"
             >
-              <ShieldCheck className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               Audit {auditGateEnabled ? "ON" : "OFF"}
             </button>
 
@@ -1314,7 +1386,7 @@ export default function App() {
         <div className="lg:col-span-9 flex flex-col gap-3">
           {/* Felt Casino Table */}
           <div
-            className="relative w-full min-h-[520px] sm:min-h-[580px] rounded-3xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-2xl flex items-center justify-center"
+            className="relative w-full h-[560px] sm:h-auto sm:min-h-[580px] rounded-3xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-2xl flex items-center justify-center"
             style={{
               transform: `scale(${zoomPct / 100})`,
               transformOrigin: "top center",
@@ -1322,33 +1394,33 @@ export default function App() {
           >
             {/* Ambient Felt Texture Oval */}
             <div
-              className="relative w-[92%] h-[78%] rounded-[999px] border-[12px] border-amber-950/90 shadow-[inset_0_0_80px_rgba(0,0,0,0.85),0_20px_60px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center bg-cover bg-center"
+              className="relative w-[88%] h-[82%] sm:w-[92%] sm:h-[78%] rounded-[999px] border-[8px] sm:border-[12px] border-amber-950/90 shadow-[inset_0_0_80px_rgba(0,0,0,0.85),0_20px_60px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center bg-cover bg-center"
               style={{
                 backgroundImage: `radial-gradient(ellipse at center, rgba(16,85,56,0.72), rgba(6,44,30,0.92)), url(${pokerBg})`,
               }}
             >
               {/* Inner rail accent */}
-              <div className="absolute inset-3 rounded-[999px] border border-amber-400/20 pointer-events-none" />
+              <div className="absolute inset-2.5 sm:inset-3 rounded-[999px] border border-amber-400/20 pointer-events-none" />
 
               {/* Center Stage: Street Badge, Pot & Chips, Community Board */}
-              <div className="z-10 flex flex-col items-center gap-2.5 px-4 text-center">
-                <div className="flex items-center gap-2">
-                  <span className="px-2.5 py-0.5 rounded-full bg-slate-950/80 border border-emerald-500/40 text-[11px] font-mono font-bold tracking-wider text-emerald-300 uppercase">
+              <div className="z-10 flex flex-col items-center gap-1.5 sm:gap-2.5 px-2 sm:px-4 text-center">
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <span className="px-2 sm:px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-emerald-500/40 text-[10px] sm:text-[11px] font-mono font-bold tracking-wider text-emerald-300 uppercase">
                     {tableState.stage}
                   </span>
-                  <span className="px-3 py-0.5 rounded-full bg-slate-950/90 border border-amber-400/40 text-xs sm:text-sm font-mono font-bold text-amber-300 shadow flex items-center gap-1.5">
-                    <Coins className="w-3.5 h-3.5 text-amber-400" />
+                  <span className="px-2.5 sm:px-3 py-0.5 rounded-full bg-slate-950/90 border border-amber-400/40 text-[11px] sm:text-sm font-mono font-bold text-amber-300 shadow flex items-center gap-1 sm:gap-1.5">
+                    <Coins className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400" />
                     Pot: ${tableState.pot}
                   </span>
                 </div>
 
                 {/* Side pots (if any) */}
                 {tableState.sidePots.length > 1 && (
-                  <div className="flex flex-wrap justify-center gap-1.5">
+                  <div className="flex flex-wrap justify-center gap-1">
                     {tableState.sidePots.map((sp, i) => (
                       <span
                         key={i}
-                        className="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-slate-300"
+                        className="text-[9px] sm:text-[10px] font-mono px-1.5 sm:px-2 py-0.5 rounded bg-slate-950/80 border border-slate-700 text-slate-300"
                       >
                         {i === 0 ? "Main" : `Side ${i}`}: ${sp.amount}
                       </span>
@@ -1357,13 +1429,13 @@ export default function App() {
                 )}
 
                 {/* Community Board */}
-                <div className="flex items-center justify-center gap-2 min-h-[82px]">
+                <div className="flex items-center justify-center gap-1 sm:gap-2 min-h-[54px] sm:min-h-[82px]">
                   {tableState.board.length === 0 ? (
-                    <div className="flex items-center gap-2 opacity-30">
+                    <div className="flex items-center gap-1 sm:gap-2 opacity-30">
                       {[0, 1, 2, 3, 4].map((slot) => (
                         <div
                           key={slot}
-                          className="w-12 h-17 rounded-lg border-2 border-dashed border-emerald-300/40"
+                          className="w-9 h-12 sm:w-12 sm:h-17 rounded-md sm:rounded-lg border-2 border-dashed border-emerald-300/40"
                         />
                       ))}
                     </div>
@@ -1372,15 +1444,15 @@ export default function App() {
                       <PlayingCard
                         key={`${card.rank}${card.suit}-${idx}`}
                         card={card}
-                        size="md"
+                        size={isMobile ? "sm" : "md"}
                       />
                     ))
                   )}
                 </div>
 
-                {/* 3D Pot Chips or Hand Winner Pill */}
+                {/* 3D Pot Chips (desktop) or Hand Winner Pill */}
                 {tableState.handOver && tableState.payouts.length > 0 ? (
-                  <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5">
+                  <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1">
                     {tableState.payouts.map((pay, idx) => {
                       const winnerPl = tableState.players.find(
                         (x) => x.id === pay.playerId
@@ -1388,7 +1460,7 @@ export default function App() {
                       return (
                         <div
                           key={`${pay.playerId}-${idx}`}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/75 text-xs font-bold text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)] backdrop-blur-sm"
+                          className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-0.5 sm:py-1 rounded-full bg-amber-500/20 border border-amber-400/75 text-[10px] sm:text-xs font-bold text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)] backdrop-blur-sm"
                         >
                           <span aria-hidden="true">🏆</span>
                           <span>
@@ -1402,8 +1474,8 @@ export default function App() {
                           </span>
                           {pay.handDescription && (
                             <>
-                              <span className="text-amber-300/60">·</span>
-                              <span className="text-amber-100/90 font-normal">
+                              <span className="text-amber-300/60 hidden sm:inline">·</span>
+                              <span className="text-amber-100/90 font-normal hidden sm:inline">
                                 {pay.handDescription}
                               </span>
                             </>
@@ -1413,7 +1485,9 @@ export default function App() {
                     })}
                   </div>
                 ) : (
-                  <PokerChipsVisual amount={tableState.pot} />
+                  <div className="hidden sm:block">
+                    <PokerChipsVisual amount={tableState.pot} />
+                  </div>
                 )}
               </div>
 
@@ -1474,19 +1548,19 @@ export default function App() {
                         className="absolute -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none"
                       >
                         <div
-                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${pillTone} shadow-lg`}
+                          className={`inline-flex items-center gap-1 sm:gap-1.5 px-1.5 sm:px-2 py-0.5 rounded-full border ${pillTone} shadow-lg`}
                         >
                           <span className="relative flex items-center">
                             <span
-                              className={`w-3.5 h-3.5 rounded-full ${chipBg} border-2 border-dashed shadow inline-block`}
+                              className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full ${chipBg} border-2 border-dashed shadow inline-block`}
                             />
                             {p.currentBet >= 5 && (
                               <span
-                                className={`w-3.5 h-3.5 rounded-full ${chipBg} border-2 border-dashed shadow inline-block -ml-2`}
+                                className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full ${chipBg} border-2 border-dashed shadow inline-block -ml-2`}
                               />
                             )}
                           </span>
-                          <span className="text-[11px] font-mono font-bold whitespace-nowrap">
+                          <span className="text-[10px] sm:text-[11px] font-mono font-bold whitespace-nowrap">
                             {chipLabel}
                           </span>
                         </div>
@@ -1499,7 +1573,7 @@ export default function App() {
                         title="Dealer Button"
                       >
                         <div
-                          className="w-7 h-7 rounded-full border-2 border-amber-400 flex items-center justify-center text-slate-950 font-black text-xs shadow-lg"
+                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 border-amber-400 flex items-center justify-center text-slate-950 font-black text-[10px] sm:text-xs shadow-lg"
                           style={{
                             background:
                               "radial-gradient(circle at 32% 30%, #ffffff 0%, #f8fafc 45%, #cbd5e1 100%)",
@@ -1544,20 +1618,20 @@ export default function App() {
                 <div
                   key={p.id}
                   style={{ left: coord.left, top: coord.top }}
-                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 transition-all ${
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-0.5 sm:gap-1 transition-all ${
                     isWinner ? "z-30" : "z-20"
                   }`}
                 >
                   {/* Winner Badge OR Current-Street Action Pill */}
                   {isWinner ? (
-                    <div className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 border border-white text-[11px] font-mono font-black tracking-wide shadow-[0_0_18px_rgba(251,191,36,0.85)] whitespace-nowrap">
-                      🏆 WINNER{winnerAmount > 0 ? ` · +$${winnerAmount}` : ""}
+                    <div className="px-2 sm:px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 border border-white text-[9px] sm:text-[11px] font-mono font-black tracking-wide shadow-[0_0_18px_rgba(251,191,36,0.85)] whitespace-nowrap">
+                      🏆 WIN{winnerAmount > 0 ? ` +$${winnerAmount}` : ""}
                     </div>
                   ) : (
                     actionPill &&
                     !isActive && (
                       <div
-                        className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold tracking-wide shadow backdrop-blur-sm ${
+                        className={`px-1.5 sm:px-2 py-0.5 rounded-full border text-[9px] sm:text-[10px] font-mono font-bold tracking-wide shadow backdrop-blur-sm whitespace-nowrap ${
                           dimNonWinner ? "opacity-50" : ""
                         } ${actionPill.className}`}
                       >
@@ -1581,14 +1655,22 @@ export default function App() {
                         <PlayingCard
                           key={idx}
                           card={c}
-                          size={p.isHero ? "md" : "sm"}
+                          size={
+                            p.isHero
+                              ? isMobile
+                                ? "sm"
+                                : "md"
+                              : isMobile
+                              ? "xs"
+                              : "sm"
+                          }
                           highlight={isWinner}
                         />
                       ))
                     ) : (
                       <>
-                        <PlayingCard hidden size="sm" />
-                        <PlayingCard hidden size="sm" />
+                        <PlayingCard hidden size={isMobile ? "xs" : "sm"} />
+                        <PlayingCard hidden size={isMobile ? "xs" : "sm"} />
                       </>
                     )}
                   </div>
@@ -1596,7 +1678,7 @@ export default function App() {
                   {/* Seat Badge */}
                   <div
                     className={[
-                      "relative min-w-[126px] rounded-xl px-2.5 py-1.5 border backdrop-blur-md transition-all shadow-lg",
+                      "relative min-w-[90px] max-w-[106px] sm:min-w-[126px] sm:max-w-none rounded-lg sm:rounded-xl px-1.5 py-1 sm:px-2.5 sm:py-1.5 border backdrop-blur-md transition-all shadow-lg",
                       isWinner
                         ? "bg-gradient-to-b from-amber-900/95 to-slate-950/95 border-amber-300 ring-2 ring-amber-400 shadow-[0_0_28px_rgba(251,191,36,0.75)] scale-105"
                         : isActive
@@ -1608,7 +1690,7 @@ export default function App() {
                         : "bg-slate-900/90 border-slate-700",
                     ].join(" ")}
                   >
-                    <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center justify-between gap-1 sm:gap-2 text-[10px] sm:text-xs">
                       <span
                         className={`font-bold truncate ${
                           isWinner ? "text-amber-200" : "text-white"
@@ -1616,40 +1698,40 @@ export default function App() {
                       >
                         {p.name}
                       </span>
-                      <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-emerald-300 border border-slate-700">
+                      <span className="text-[9px] sm:text-[10px] font-mono px-1 sm:px-1.5 py-0.2 rounded bg-slate-800 text-emerald-300 border border-slate-700 shrink-0">
                         {p.position}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] font-mono mt-0.5">
+                    <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono mt-0.5">
                       <span className="text-amber-300 font-bold">
                         ${p.stack}
                       </span>
                       {isWinner && winnerAmount > 0 ? (
-                        <span className="text-emerald-300 text-[10px] font-extrabold">
+                        <span className="text-emerald-300 text-[9px] sm:text-[10px] font-extrabold">
                           +${winnerAmount}
                         </span>
                       ) : p.folded ? (
-                        <span className="text-rose-400 text-[10px] uppercase font-bold">
-                          Folded
+                        <span className="text-rose-400 text-[9px] sm:text-[10px] uppercase font-bold">
+                          Fold
                         </span>
                       ) : p.allIn ? (
-                        <span className="text-rose-300 text-[10px] uppercase font-bold">
+                        <span className="text-rose-300 text-[9px] sm:text-[10px] uppercase font-bold">
                           All-In
                         </span>
                       ) : (
-                        <span className="text-slate-500 text-[10px]">
+                        <span className="text-slate-500 text-[9px] sm:text-[10px]">
                           {(p.stack / BIG_BLIND).toFixed(0)}bb
                         </span>
                       )}
                     </div>
                     {isWinner && winnerHandDesc ? (
-                      <div className="mt-1 text-[10px] font-semibold text-amber-200 truncate text-center border-t border-amber-500/40 pt-0.5 max-w-[150px]">
+                      <div className="mt-0.5 sm:mt-1 text-[9px] sm:text-[10px] font-semibold text-amber-200 truncate text-center border-t border-amber-500/40 pt-0.5 max-w-[100px] sm:max-w-[150px]">
                         {winnerHandDesc}
                       </div>
                     ) : (
                       p.isHero &&
                       heroHandLabel && (
-                        <div className="mt-0.5 text-[10px] font-mono text-emerald-300/90 truncate text-center border-t border-slate-800 pt-0.5">
+                        <div className="mt-0.5 text-[9px] sm:text-[10px] font-mono text-emerald-300/90 truncate text-center border-t border-slate-800 pt-0.5">
                           {heroHandLabel}
                         </div>
                       )
