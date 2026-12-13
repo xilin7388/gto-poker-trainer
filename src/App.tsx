@@ -322,6 +322,116 @@ const SEAT_POSITIONS_1V1: Array<{ left: string; top: string }> = [
   { left: "50%", top: "12%" }, // Seat 1: GTO Bot
 ];
 
+const FELT_CHIP_POSITIONS_6MAX: Array<{ left: string; top: string }> = [
+  { left: "50%", top: "76%" }, // Seat 0: Hero
+  { left: "26%", top: "64%" }, // Seat 1: Bottom-Left
+  { left: "27%", top: "32%" }, // Seat 2: Top-Left
+  { left: "50%", top: "23%" }, // Seat 3: Top-Center
+  { left: "73%", top: "32%" }, // Seat 4: Top-Right
+  { left: "74%", top: "64%" }, // Seat 5: Bottom-Right
+];
+
+const FELT_CHIP_POSITIONS_1V1: Array<{ left: string; top: string }> = [
+  { left: "50%", top: "73%" }, // Seat 0: Hero
+  { left: "50%", top: "27%" }, // Seat 1: GTO Bot
+];
+
+const DEALER_PUCK_POSITIONS_6MAX: Array<{ left: string; top: string }> = [
+  { left: "61%", top: "79%" }, // Seat 0: Hero
+  { left: "22%", top: "75%" }, // Seat 1: Bottom-Left
+  { left: "23%", top: "21%" }, // Seat 2: Top-Left
+  { left: "60%", top: "19%" }, // Seat 3: Top-Center
+  { left: "77%", top: "21%" }, // Seat 4: Top-Right
+  { left: "78%", top: "75%" }, // Seat 5: Bottom-Right
+];
+
+const DEALER_PUCK_POSITIONS_1V1: Array<{ left: string; top: string }> = [
+  { left: "61%", top: "76%" }, // Seat 0: Hero
+  { left: "39%", top: "24%" }, // Seat 1: GTO Bot
+];
+
+function getSeatActionPill(
+  p: PublicPlayerView,
+  actionHistory: Array<{
+    street: string;
+    playerId: string;
+    action: ActionType;
+    amount: number;
+    totalBet: number;
+  }>,
+  stage: string
+): { label: string; className: string } | null {
+  if (p.folded) {
+    return {
+      label: "FOLD",
+      className: "bg-slate-900/95 text-rose-300 border-rose-500/40",
+    };
+  }
+  for (let i = actionHistory.length - 1; i >= 0; i--) {
+    const rec = actionHistory[i];
+    if (rec.playerId !== p.id || rec.street !== stage) continue;
+    switch (rec.action) {
+      case "CHECK":
+        return {
+          label: "CHECK",
+          className: "bg-sky-500/25 text-sky-200 border-sky-400/60",
+        };
+      case "CALL":
+        return {
+          label: `CALL $${rec.totalBet || rec.amount}`,
+          className: "bg-cyan-500/25 text-cyan-200 border-cyan-400/60",
+        };
+      case "LIMP":
+        return {
+          label: `LIMP $${rec.totalBet || rec.amount}`,
+          className: "bg-amber-500/25 text-amber-200 border-amber-400/60",
+        };
+      case "BET":
+        return {
+          label: `BET $${rec.totalBet || rec.amount}`,
+          className: "bg-emerald-500/30 text-emerald-200 border-emerald-400/70",
+        };
+      case "RAISE":
+        return {
+          label: `RAISE $${rec.totalBet || rec.amount}`,
+          className: "bg-emerald-500/30 text-emerald-200 border-emerald-400/70",
+        };
+      case "ALL_IN":
+        return {
+          label: `ALL-IN $${rec.totalBet || rec.amount}`,
+          className: "bg-rose-500/30 text-rose-200 border-rose-400/70",
+        };
+      case "FOLD":
+        return {
+          label: "FOLD",
+          className: "bg-slate-900/95 text-rose-300 border-rose-500/40",
+        };
+      default:
+        return null;
+    }
+  }
+  return null;
+}
+
+function getBlindTag(
+  p: PublicPlayerView,
+  stage: string,
+  actionHistory: Array<{ street: string; playerId: string }>
+): "SB" | "BB" | null {
+  if (stage !== "PREFLOP" || p.currentBet <= 0) return null;
+  const hasActedPreflop = actionHistory.some(
+    (a) => a.street === "PREFLOP" && a.playerId === p.id
+  );
+  if (hasActedPreflop) return null;
+  if ((p.position === "SB" || p.position === "BTN_SB") && p.currentBet === SMALL_BLIND) {
+    return "SB";
+  }
+  if (p.position === "BB" && p.currentBet === BIG_BLIND) {
+    return "BB";
+  }
+  return null;
+}
+
 function createFreshTable(
   mode: GameMode,
   stackBB: StackDepthBB,
@@ -1014,6 +1124,10 @@ export default function App() {
   }, [legalActions, tableState.stage, tableState.pot]);
 
   const seatCoords = mode === "6max" ? SEAT_POSITIONS_6MAX : SEAT_POSITIONS_1V1;
+  const feltChipCoords =
+    mode === "6max" ? FELT_CHIP_POSITIONS_6MAX : FELT_CHIP_POSITIONS_1V1;
+  const dealerPuckCoords =
+    mode === "6max" ? DEALER_PUCK_POSITIONS_6MAX : DEALER_PUCK_POSITIONS_1V1;
   const activeReplayerStep = decisionSteps[replayStepIdx] ?? null;
 
   return (
@@ -1289,6 +1403,80 @@ export default function App() {
                   );
                 })}
               </AnimatePresence>
+              {/* On-Felt Bet & Blind Chips + Casino Dealer Puck */}
+              {heroPublicView.players.map((p: PublicPlayerView) => {
+                const chipPos = feltChipCoords[p.seatIndex];
+                const puckPos = dealerPuckCoords[p.seatIndex];
+                const isButton = tableState.buttonSeatIndex === p.seatIndex;
+                const blindTag = getBlindTag(
+                  p,
+                  tableState.stage,
+                  heroPublicView.actionHistory
+                );
+                const chipBg =
+                  blindTag === "SB"
+                    ? "bg-sky-500 border-sky-200"
+                    : blindTag === "BB"
+                    ? "bg-amber-400 border-amber-100"
+                    : p.currentBet >= 8
+                    ? "bg-rose-500 border-rose-200"
+                    : "bg-emerald-500 border-emerald-200";
+                const pillTone =
+                  blindTag === "SB"
+                    ? "bg-sky-950/95 text-sky-200 border-sky-400/60"
+                    : blindTag === "BB"
+                    ? "bg-amber-950/95 text-amber-200 border-amber-400/60"
+                    : "bg-slate-950/95 text-amber-300 border-emerald-400/50";
+                const chipLabel = blindTag
+                  ? `${blindTag} $${p.currentBet}`
+                  : `$${p.currentBet}`;
+
+                return (
+                  <React.Fragment key={`felt-${p.id}`}>
+                    {p.currentBet > 0 && chipPos && (
+                      <div
+                        style={{ left: chipPos.left, top: chipPos.top }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none"
+                      >
+                        <div
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border ${pillTone} shadow-lg`}
+                        >
+                          <span className="relative flex items-center">
+                            <span
+                              className={`w-3.5 h-3.5 rounded-full ${chipBg} border-2 border-dashed shadow inline-block`}
+                            />
+                            {p.currentBet >= 5 && (
+                              <span
+                                className={`w-3.5 h-3.5 rounded-full ${chipBg} border-2 border-dashed shadow inline-block -ml-2`}
+                              />
+                            )}
+                          </span>
+                          <span className="text-[11px] font-mono font-bold whitespace-nowrap">
+                            {chipLabel}
+                          </span>
+                        </div>
+                      </div>
+                    )}
+                    {isButton && puckPos && (
+                      <div
+                        style={{ left: puckPos.left, top: puckPos.top }}
+                        className="absolute -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none"
+                        title="Dealer Button"
+                      >
+                        <div
+                          className="w-7 h-7 rounded-full border-2 border-amber-400 flex items-center justify-center text-slate-950 font-black text-xs shadow-lg"
+                          style={{
+                            background:
+                              "radial-gradient(circle at 32% 30%, #ffffff 0%, #f8fafc 45%, #cbd5e1 100%)",
+                          }}
+                        >
+                          D
+                        </div>
+                      </div>
+                    )}
+                  </React.Fragment>
+                );
+              })}
             </div>
 
             {/* Player Seats Positioned Around Table */}
@@ -1297,10 +1485,14 @@ export default function App() {
               const isActive =
                 !tableState.handOver &&
                 tableState.activePlayerIndex === p.seatIndex;
-              const isButton = tableState.buttonSeatIndex === p.seatIndex;
               const isWinner =
                 tableState.handOver && tableState.winnerIds.includes(p.id);
               const showCards = Boolean(p.holeCards && p.holeCards.length === 2);
+              const actionPill = getSeatActionPill(
+                p,
+                heroPublicView.actionHistory,
+                tableState.stage
+              );
 
               return (
                 <div
@@ -1308,8 +1500,21 @@ export default function App() {
                   style={{ left: coord.left, top: coord.top }}
                   className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1"
                 >
+                  {/* Current-Street Action Pill (CHECK / FOLD / RAISE / CALL / BET) */}
+                  {actionPill && !isActive && (
+                    <div
+                      className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold tracking-wide shadow backdrop-blur-sm ${actionPill.className}`}
+                    >
+                      {actionPill.label}
+                    </div>
+                  )}
+
                   {/* Hole Cards */}
-                  <div className="flex items-center -space-x-2">
+                  <div
+                    className={`flex items-center -space-x-2 transition-all ${
+                      p.folded && !showCards ? "opacity-35 scale-90" : ""
+                    }`}
+                  >
                     {showCards ? (
                       p.holeCards!.map((c, idx) => (
                         <PlayingCard
@@ -1340,11 +1545,6 @@ export default function App() {
                         : "bg-slate-900/90 border-slate-700",
                     ].join(" ")}
                   >
-                    {isButton && (
-                      <span className="absolute -top-2.5 -right-2.5 w-6 h-6 rounded-full bg-amber-400 text-slate-950 font-black text-[11px] flex items-center justify-center shadow border border-white">
-                        D
-                      </span>
-                    )}
                     <div className="flex items-center justify-between gap-2 text-xs">
                       <span className="font-bold text-white truncate">
                         {p.name}
@@ -1364,10 +1564,6 @@ export default function App() {
                       ) : p.allIn ? (
                         <span className="text-rose-300 text-[10px] uppercase font-bold">
                           All-In
-                        </span>
-                      ) : p.currentBet > 0 ? (
-                        <span className="text-sky-300 text-[10px]">
-                          Bet ${p.currentBet}
                         </span>
                       ) : (
                         <span className="text-slate-500 text-[10px]">
