@@ -11,6 +11,7 @@ import {
   Grid3X3,
   HelpCircle,
   History,
+  Plane,
   Play,
   Plus,
   RotateCcw,
@@ -18,6 +19,7 @@ import {
   SlidersHorizontal,
   Volume2,
   VolumeX,
+  WifiOff,
   X,
   ZoomIn,
   ZoomOut,
@@ -60,6 +62,13 @@ import {
   playGradeFeedbackSound,
   playRaiseSound,
 } from "./lib/soundEffects";
+import {
+  loadFlightPack,
+  loadOfflineSession,
+  preloadFlightPack,
+  saveOfflineSession,
+  type FlightPackState,
+} from "./lib/offlineManager";
 import MarkdownRenderer from "./components/MarkdownRenderer";
 import {
   MacroStatsPanel,
@@ -618,11 +627,60 @@ export default function App() {
   const [replayStepIdx, setReplayStepIdx] = useState<number>(0);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [flyingChips, setFlyingChips] = useState<FlyingChip[]>([]);
-  const [sessionStats, setSessionStats] = useState({
-    handsCompleted: 0,
-    heroWins: 0,
-    cumulativeEvLossBB: 0,
+  const [sessionStats, setSessionStats] = useState(() => {
+    const saved = loadOfflineSession();
+    return saved
+      ? {
+          handsCompleted: saved.handsCompleted,
+          heroWins: saved.heroWins,
+          cumulativeEvLossBB: saved.cumulativeEvLossBB,
+        }
+      : {
+          handsCompleted: 0,
+          heroWins: 0,
+          cumulativeEvLossBB: 0,
+        };
   });
+  const [flightPack, setFlightPack] = useState<FlightPackState | null>(() =>
+    loadFlightPack()
+  );
+  const [preloadingFlight, setPreloadingFlight] = useState<boolean>(false);
+  const [isOffline, setIsOffline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? !navigator.onLine : false
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const goOffline = () => setIsOffline(true);
+    const goOnline = () => setIsOffline(false);
+    window.addEventListener("offline", goOffline);
+    window.addEventListener("online", goOnline);
+    return () => {
+      window.removeEventListener("offline", goOffline);
+      window.removeEventListener("online", goOnline);
+    };
+  }, []);
+
+  useEffect(() => {
+    saveOfflineSession({
+      mode,
+      stackDepthBB,
+      handNumber: tableState.handNumber,
+      handsCompleted: sessionStats.handsCompleted,
+      heroWins: sessionStats.heroWins,
+      cumulativeEvLossBB: sessionStats.cumulativeEvLossBB,
+    });
+  }, [mode, stackDepthBB, tableState.handNumber, sessionStats]);
+
+  const handlePreloadFlightPack = useCallback(async () => {
+    setPreloadingFlight(true);
+    try {
+      const res = await preloadFlightPack(100);
+      setFlightPack(res.pack);
+    } finally {
+      setPreloadingFlight(false);
+    }
+  }, []);
 
   const prevBoardLenRef = useRef<number>(0);
   const handCountedRef = useRef<number>(0);
@@ -1008,7 +1066,11 @@ export default function App() {
           stack: p.stack < BIG_BLIND ? targetStack : p.stack,
         })),
       };
-      return startNewHand(toppedUp, Date.now() % 1000000);
+      const nextSeed =
+        flightPack && flightPack.seeds.length > 0
+          ? flightPack.seeds[current.handNumber % flightPack.seeds.length]
+          : Date.now() % 1000000;
+      return startNewHand(toppedUp, nextSeed);
     });
     appendLog({
       street: "PREFLOP",
@@ -1016,7 +1078,7 @@ export default function App() {
       text: `Dealt Hand #${tableState.handNumber + 1}.`,
       tone: "info",
     });
-  }, [stackDepthBB, tableState.handNumber, appendLog]);
+  }, [stackDepthBB, tableState.handNumber, flightPack, appendLog]);
 
   // Switch Mode (6max <-> 1v1) or Stack Depth (20BB / 40BB / 100BB)
   const handleResetSession = useCallback(
@@ -1236,6 +1298,15 @@ export default function App() {
             <span className="text-[10px] font-mono text-slate-400 shrink-0">
               #{tableState.handNumber}
             </span>
+            {isOffline && (
+              <span
+                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-[9px] font-mono font-bold text-sky-300 shrink-0"
+                title="Running 100% offline"
+              >
+                <WifiOff className="w-2.5 h-2.5" />
+                Offline
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
@@ -1381,6 +1452,30 @@ export default function App() {
               </button>
             </div>
 
+            {/* Flight Mode / Offline 100-Hand Preload */}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
+              <button
+                type="button"
+                onClick={() => void handlePreloadFlightPack()}
+                disabled={preloadingFlight}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
+                  flightPack
+                    ? "bg-sky-500/15 border-sky-400/40 text-sky-300"
+                    : "bg-slate-900 border-slate-700 text-slate-200 hover:border-sky-400/50"
+                }`}
+              >
+                <Plane className="w-3.5 h-3.5" />
+                {preloadingFlight
+                  ? "Caching for Flight…"
+                  : flightPack
+                  ? `Offline Ready · ${flightPack.totalHands}+ Hands`
+                  : "Preload 100 Hands for Flight"}
+              </button>
+              <span className="text-[10px] text-slate-400">
+                Tip: Share → Add to Home Screen
+              </span>
+            </div>
+
             {mode === "1v1" && (
               <select
                 value={botProfile}
@@ -1516,6 +1611,26 @@ export default function App() {
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               Audit {auditGateEnabled ? "ON" : "OFF"}
+            </button>
+
+            {/* Offline Flight Mode Preload */}
+            <button
+              type="button"
+              onClick={() => void handlePreloadFlightPack()}
+              disabled={preloadingFlight}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                flightPack
+                  ? "bg-sky-500/15 border-sky-400/40 text-sky-300"
+                  : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
+              }`}
+              title="Cache app assets & preload 100+ offline hands for airplane mode"
+            >
+              <Plane className="w-3.5 h-3.5" />
+              {preloadingFlight
+                ? "Caching…"
+                : flightPack
+                ? "Offline Ready"
+                : "Flight Mode"}
             </button>
 
             {/* Zoom Controls */}

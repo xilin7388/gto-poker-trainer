@@ -1,0 +1,19 @@
+{
+  "name": "GTO Poker Trainer",
+  "short_name": "GTO Poker",
+  "description": "Offline-ready 6-Max & 1v1 Heads-Up GTO Poker Trainer",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
