@@ -1,0 +1,495 @@
+import React, { useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  AlertTriangle,
+  XOctagon,
+  RotateCcw,
+  ArrowRight,
+  BarChart3,
+  Grid3X3,
+  ShieldCheck,
+} from "lucide-react";
+import type {
+  ActionType,
+  CanonicalHand,
+  GTODecisionResult,
+  GTOGradeTier,
+  HeroActionGrade,
+  Position,
+  Position6Max,
+  PreflopFrequencies,
+} from "../../types";
+import type { PlayerActionInput, PublicGameView } from "../../lib/engine";
+import {
+  getPreflopRangeMatrix,
+  toCanonicalHand,
+  type PreflopScenario,
+} from "../../lib/gto/preflop";
+import { calcBlockerScore } from "../../lib/gto/postflop";
+import { reconstructPlayerRange } from "../../lib/gto/pipeline";
+import { MacroStatsPanel, RangeMatrix13x13 } from "./RangeMatrix13x13";
+
+const PREFLOP_ORDER_6MAX: Readonly<Record<Position6Max, number>> = {
+  UTG: 0,
+  HJ: 1,
+  CO: 2,
+  BTN: 3,
+  SB: 4,
+  BB: 5,
+};
+
+/**
+ * Safely derives the relevant 13x13 preflop range matrix for Hero's current spot.
+ * Works on both preflop and postflop (displaying Hero's preflop entry range for context).
+ */
+export function derivePreflopMatrixForView(view: PublicGameView): {
+  matrix: Record<CanonicalHand, PreflopFrequencies>;
+  spotLabel: string;
+} {
+  const bb = Number.isFinite(view.bigBlind) && view.bigBlind > 0 ? view.bigBlind : 1;
+  const hero = view.players.find((p) => p.id === view.viewerPlayerId);
+  const heroPos: Position =
+    hero?.position ?? view.viewerPosition ?? (view.mode === "1v1" ? "BTN_SB" : "BTN");
+
+  let rawEffStackBB: number;
+  if (hero) {
+    const heroTotal = hero.stack + hero.totalCommitted;
+    const activeVillains = view.players.filter(
+      (p) => !p.folded && p.id !== view.viewerPlayerId
+    );
+    if (activeVillains.length === 0) {
+      rawEffStackBB = heroTotal / bb;
+    } else {
+      const maxVillainTotal = Math.max(
+        ...activeVillains.map((v) => v.stack + v.totalCommitted)
+      );
+      rawEffStackBB = Math.min(heroTotal, maxVillainTotal) / bb;
+    }
+  } else {
+    rawEffStackBB = view.effectiveStack / bb;
+  }
+  const effStackBB =
+    Number.isFinite(rawEffStackBB) && rawEffStackBB > 0
+      ? Math.max(10, Math.round(rawEffStackBB))
+      : 100;
+
+  const preflopActions = view.actionHistory.filter((a) => a.street === "PREFLOP");
+  const raises = preflopActions.filter(
+    (a) =>
+      (a.action === "RAISE" || a.action === "BET" || a.action === "ALL_IN") &&
+      a.totalBet > bb
+  );
+  const limps = preflopActions.filter(
+    (a) => a.action === "LIMP" || (a.action === "CALL" && a.totalBet <= bb)
+  );
+  const heroLimpedBefore = limps.some((a) => a.playerId === view.viewerPlayerId);
+
+  let scenario: PreflopScenario = "RFI";
+  let villainPos: Position | undefined;
+  let openSizeBB: number | undefined;
+  let facingBetBB: number | undefined;
+
+  if (raises.length === 0) {
+    if (heroPos === "BB") {
+      scenario = "FACING_LIMP";
+      villainPos = view.mode === "1v1" ? "BTN_SB" : "SB";
+    } else {
+      scenario = "RFI";
+    }
+  } else if (raises.length === 1) {
+    const opener = raises[0];
+    const betBB = Math.max(1.5, opener.totalBet / bb);
+    if (heroLimpedBefore) {
+      scenario = "FACING_ISO";
+      villainPos = opener.position !== heroPos ? opener.position : undefined;
+      facingBetBB = betBB;
+    } else if (opener.position === heroPos) {
+      scenario = "RFI";
+    } else if (
+      view.mode === "6max" &&
+      PREFLOP_ORDER_6MAX[opener.position as Position6Max] >=
+        PREFLOP_ORDER_6MAX[heroPos as Position6Max]
+    ) {
+      scenario = "FACING_3BET";
+      villainPos = opener.position;
+      facingBetBB = betBB;
+    } else {
+      scenario = "FACING_RFI";
+      villainPos = opener.position;
+      openSizeBB = betBB;
+    }
+  } else if (raises.length === 2) {
+    const lastRaise = raises[raises.length - 1];
+    scenario = view.mode === "1v1" && heroPos === "BB" ? "FACING_4BET" : "FACING_3BET";
+    villainPos = lastRaise.position !== heroPos ? lastRaise.position : undefined;
+    facingBetBB = Math.max(2, lastRaise.totalBet / bb);
+  } else if (raises.length === 3) {
+    const lastRaise = raises[raises.length - 1];
+    scenario = "FACING_4BET";
+    villainPos = lastRaise.position !== heroPos ? lastRaise.position : undefined;
+    facingBetBB = Math.max(4, lastRaise.totalBet / bb);
+  } else {
+    const lastRaise = raises[raises.length - 1];
+    scenario = "FACING_5BET_JAM";
+    villainPos = lastRaise.position !== heroPos ? lastRaise.position : undefined;
+    facingBetBB = Math.max(10, lastRaise.totalBet / bb);
+  }
+
+  const rawPotBB = view.pot / bb;
+  const potSizeBB =
+    Number.isFinite(rawPotBB) && rawPotBB > 0 ? Math.max(1.5, rawPotBB) : 1.5;
+
+  try {
+    const matrix = getPreflopRangeMatrix({
+      mode: view.mode,
+      heroPos,
+      villainPos,
+      scenario,
+      effectiveStackBB: effStackBB,
+      openSizeBB,
+      facingBetBB,
+      potSizeBB,
+    });
+    const vsPart = villainPos ? ` vs ${villainPos}` : "";
+    return {
+      matrix,
+      spotLabel: `${view.mode.toUpperCase()} ${heroPos} ${scenario}${vsPart} (${effStackBB}bb)${limps.length > 0 && scenario === "FACING_LIMP" ? " · Limped" : ""}`,
+    };
+  } catch {
+    const fallbackPos: Position = view.mode === "1v1" ? "BTN_SB" : "BTN";
+    const matrix = getPreflopRangeMatrix({
+      mode: view.mode,
+      heroPos: fallbackPos,
+      scenario: "RFI",
+      effectiveStackBB: effStackBB,
+    });
+    return {
+      matrix,
+      spotLabel: `${view.mode.toUpperCase()} ${fallbackPos} RFI (${effStackBB}bb)`,
+    };
+  }
+}
+
+export interface GTOAuditPanelProps {
+  view: PublicGameView;
+  heroAction: PlayerActionInput;
+  gtoResult: GTODecisionResult;
+  grade: HeroActionGrade;
+  rngRoll: number;
+  onContinue: () => void;
+  onUndo: () => void;
+}
+
+const TIER_STYLES: Record<
+  GTOGradeTier,
+  { badge: string; border: string; icon: React.ReactNode; label: string }
+> = {
+  OPTIMAL: {
+    badge: "bg-emerald-500/20 text-emerald-300 border-emerald-500/50",
+    border: "border-emerald-500/40",
+    icon: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
+    label: "OPTIMAL",
+  },
+  INACCURACY: {
+    badge: "bg-sky-500/20 text-sky-300 border-sky-500/50",
+    border: "border-sky-500/40",
+    icon: <AlertTriangle className="w-4 h-4 text-sky-400" />,
+    label: "INACCURACY",
+  },
+  MISTAKE: {
+    badge: "bg-amber-500/20 text-amber-300 border-amber-500/50",
+    border: "border-amber-500/40",
+    icon: <AlertTriangle className="w-4 h-4 text-amber-400" />,
+    label: "MISTAKE",
+  },
+  BLUNDER: {
+    badge: "bg-rose-500/20 text-rose-300 border-rose-500/50",
+    border: "border-rose-500/50",
+    icon: <XOctagon className="w-4 h-4 text-rose-400" />,
+    label: "BLUNDER",
+  },
+};
+
+function actionBarColor(action: ActionType): string {
+  switch (action) {
+    case "ALL_IN":
+      return "bg-rose-500";
+    case "RAISE":
+    case "BET":
+      return "bg-emerald-500";
+    case "CALL":
+    case "CHECK":
+      return "bg-sky-500";
+    case "LIMP":
+      return "bg-amber-500";
+    default:
+      return "bg-slate-600";
+  }
+}
+
+export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
+  view,
+  heroAction,
+  gtoResult,
+  grade,
+  rngRoll,
+  onContinue,
+  onUndo,
+}) => {
+  const [activeTab, setActiveTab] = useState<"audit" | "matrix" | "macro">("audit");
+  const tierStyle = TIER_STYLES[grade.tier];
+
+  const heroCanonical: CanonicalHand | null = useMemo(() => {
+    if (view.viewerHoleCards && view.viewerHoleCards.length === 2) {
+      return toCanonicalHand([view.viewerHoleCards[0], view.viewerHoleCards[1]]);
+    }
+    return null;
+  }, [view.viewerHoleCards]);
+
+  const { matrix, spotLabel } = useMemo(
+    () => derivePreflopMatrixForView(view),
+    [view]
+  );
+
+  const blockerScore = useMemo(() => {
+    if (view.board.length < 3 || !view.viewerHoleCards || view.viewerHoleCards.length !== 2) {
+      return null;
+    }
+    const activeVillain = view.players.find(
+      (p) => !p.folded && p.id !== view.viewerPlayerId
+    );
+    if (!activeVillain) return null;
+    const villainRange = reconstructPlayerRange(view, activeVillain.id);
+    return calcBlockerScore(
+      [view.viewerHoleCards[0], view.viewerHoleCards[1]],
+      villainRange,
+      view.board
+    );
+  }, [view]);
+
+  const sortedActions = useMemo(() => {
+    const keys = Object.keys(gtoResult.freqs) as ActionType[];
+    return keys
+      .map((action) => ({
+        action,
+        freq: gtoResult.freqs[action] ?? 0,
+        ev: gtoResult.evByActionBB[action],
+      }))
+      .filter((item) => item.freq > 0 || item.action === heroAction.action)
+      .sort((a, b) => b.freq - a.freq);
+  }, [gtoResult, heroAction.action]);
+
+  const heroActionLabel =
+    heroAction.amount && (heroAction.action === "BET" || heroAction.action === "RAISE" || heroAction.action === "ALL_IN")
+      ? `${heroAction.action} to $${heroAction.amount}`
+      : heroAction.action;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+      <div
+        className={`w-full max-w-3xl bg-slate-900 border ${tierStyle.border} rounded-2xl shadow-2xl overflow-hidden text-slate-100 my-auto`}
+      >
+        {/* Top Bar */}
+        <div className="px-4 py-3 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${tierStyle.badge}`}
+            >
+              {tierStyle.icon}
+              {tierStyle.label}
+            </span>
+            <div className="text-xs sm:text-sm font-semibold text-slate-200">
+              You chose <span className="font-mono text-amber-300">{heroActionLabel}</span>
+              <span className="text-slate-500 mx-1.5">·</span>
+              GTO Optimal:{" "}
+              <span className="font-mono text-emerald-300">
+                {grade.optimalAction}
+                {grade.optimalSizingBB && grade.optimalSizingBB > 0 && (grade.optimalAction === "BET" || grade.optimalAction === "RAISE")
+                  ? ` (${grade.optimalSizingBB.toFixed(1)}bb)`
+                  : ""}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 font-mono text-xs">
+            <span
+              className={`px-2 py-0.5 rounded border ${
+                grade.evLossBB <= 0.05
+                  ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
+                  : "bg-rose-500/15 text-rose-300 border-rose-500/30"
+              }`}
+            >
+              EV Loss: -{grade.evLossBB.toFixed(2)} bb (-{grade.evLossPctPot.toFixed(1)}% pot)
+            </span>
+            <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">
+              RNG: {rngRoll}
+            </span>
+          </div>
+        </div>
+
+        {/* Tabs */}
+        <div className="px-4 pt-2.5 bg-slate-900 border-b border-slate-800 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab("audit")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
+              activeTab === "audit"
+                ? "border-emerald-400 text-emerald-300 bg-slate-800/70"
+                : "border-transparent text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <ShieldCheck className="w-3.5 h-3.5" />
+            Solver Audit
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("matrix")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
+              activeTab === "matrix"
+                ? "border-emerald-400 text-emerald-300 bg-slate-800/70"
+                : "border-transparent text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <Grid3X3 className="w-3.5 h-3.5" />
+            13×13 Range Matrix
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("macro")}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
+              activeTab === "macro"
+                ? "border-emerald-400 text-emerald-300 bg-slate-800/70"
+                : "border-transparent text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <BarChart3 className="w-3.5 h-3.5" />
+            Macro Stats
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="p-4 max-h-[68vh] overflow-y-auto space-y-4">
+          {activeTab === "audit" && (
+            <>
+              {/* Frequency Bar */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs text-slate-400">
+                  <span className="font-semibold uppercase tracking-wider">
+                    GTO Mixed-Strategy Distribution
+                  </span>
+                  <span className="font-mono">
+                    Hero Freq: {(grade.actionFrequency * 100).toFixed(1)}%
+                  </span>
+                </div>
+                <div className="h-3.5 w-full rounded-full overflow-hidden bg-slate-800 flex border border-slate-700">
+                  {sortedActions.map((item) => (
+                    <div
+                      key={item.action}
+                      className={`${actionBarColor(item.action)} h-full transition-all`}
+                      style={{ width: `${(item.freq * 100).toFixed(1)}%` }}
+                      title={`${item.action}: ${(item.freq * 100).toFixed(1)}%`}
+                    />
+                  ))}
+                </div>
+
+                {/* Action EV Table */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                  {sortedActions.map((item) => {
+                    const isHeroPick = item.action === heroAction.action;
+                    return (
+                      <div
+                        key={item.action}
+                        className={`rounded-lg p-2.5 border ${
+                          isHeroPick
+                            ? "bg-slate-800 border-amber-400/60"
+                            : "bg-slate-950/70 border-slate-800"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between text-[11px] font-bold">
+                          <span className="flex items-center gap-1.5">
+                            <span className={`w-2 h-2 rounded-full ${actionBarColor(item.action)}`} />
+                            {item.action}
+                          </span>
+                          <span className="font-mono text-slate-200">
+                            {(item.freq * 100).toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="mt-1 text-[11px] font-mono text-slate-400">
+                          EV:{" "}
+                          <span
+                            className={
+                              (item.ev ?? 0) >= 0 ? "text-emerald-400" : "text-rose-400"
+                            }
+                          >
+                            {item.ev !== undefined
+                              ? `${item.ev >= 0 ? "+" : ""}${item.ev.toFixed(2)} bb`
+                              : "—"}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Deterministic GTO Rationale */}
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-indigo-400">
+                  Deterministic Solver Rationale
+                </div>
+                <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+                  {grade.explanation}
+                </p>
+                <div className="pt-1 flex flex-wrap gap-3 text-[11px] font-mono text-slate-400">
+                  <span>Spot: {gtoResult.spotId}</span>
+                  <span>SPR: {gtoResult.spr.toFixed(2)}</span>
+                  {gtoResult.potOdds !== undefined && gtoResult.potOdds > 0 && (
+                    <span>Pot Odds: {(gtoResult.potOdds * 100).toFixed(1)}%</span>
+                  )}
+                  {gtoResult.mdf !== undefined && gtoResult.mdf < 1 && (
+                    <span>MDF: {(gtoResult.mdf * 100).toFixed(1)}%</span>
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+
+          {activeTab === "matrix" && (
+            <RangeMatrix13x13
+              matrix={matrix}
+              heroHand={heroCanonical}
+              spotLabel={spotLabel}
+              sourceTag={gtoResult.sourceTag}
+            />
+          )}
+
+          {activeTab === "macro" && (
+            <MacroStatsPanel gtoResult={gtoResult} blockerScore={blockerScore} />
+          )}
+        </div>
+
+        {/* Footer Actions */}
+        <div className="px-4 py-3 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onUndo}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-4 h-4" />
+            Undo Move &amp; Decide Again
+          </button>
+          <button
+            type="button"
+            onClick={onContinue}
+            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-emerald-900/40 transition-colors cursor-pointer"
+          >
+            Apply Action &amp; Continue Play
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export default GTOAuditPanel;
