@@ -1378,8 +1378,43 @@ export default function App() {
                   )}
                 </div>
 
-                {/* 3D Pot Chips */}
-                <PokerChipsVisual amount={tableState.pot} />
+                {/* 3D Pot Chips or Hand Winner Pill */}
+                {tableState.handOver && tableState.payouts.length > 0 ? (
+                  <div className="mt-0.5 flex flex-wrap items-center justify-center gap-1.5">
+                    {tableState.payouts.map((pay, idx) => {
+                      const winnerPl = tableState.players.find(
+                        (x) => x.id === pay.playerId
+                      );
+                      return (
+                        <div
+                          key={`${pay.playerId}-${idx}`}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/75 text-xs font-bold text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)] backdrop-blur-sm"
+                        >
+                          <span aria-hidden="true">🏆</span>
+                          <span>
+                            <strong className="text-amber-300">
+                              {winnerPl?.name ?? pay.playerId}
+                            </strong>{" "}
+                            wins{" "}
+                            <strong className="font-mono text-emerald-300">
+                              +${pay.amount}
+                            </strong>
+                          </span>
+                          {pay.handDescription && (
+                            <>
+                              <span className="text-amber-300/60">·</span>
+                              <span className="text-amber-100/90 font-normal">
+                                {pay.handDescription}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <PokerChipsVisual amount={tableState.pot} />
+                )}
               </div>
 
               {/* Animated Flying Chips */}
@@ -1487,6 +1522,17 @@ export default function App() {
                 tableState.activePlayerIndex === p.seatIndex;
               const isWinner =
                 tableState.handOver && tableState.winnerIds.includes(p.id);
+              const dimNonWinner = tableState.handOver && !isWinner;
+              const winnerPayouts = isWinner
+                ? tableState.payouts.filter((pay) => pay.playerId === p.id)
+                : [];
+              const winnerAmount = winnerPayouts.reduce(
+                (sum, pay) => sum + pay.amount,
+                0
+              );
+              const winnerHandDesc = winnerPayouts.find(
+                (pay) => pay.handDescription
+              )?.handDescription;
               const showCards = Boolean(p.holeCards && p.holeCards.length === 2);
               const actionPill = getSeatActionPill(
                 p,
@@ -1498,21 +1544,36 @@ export default function App() {
                 <div
                   key={p.id}
                   style={{ left: coord.left, top: coord.top }}
-                  className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center gap-1"
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 flex flex-col items-center gap-1 transition-all ${
+                    isWinner ? "z-30" : "z-20"
+                  }`}
                 >
-                  {/* Current-Street Action Pill (CHECK / FOLD / RAISE / CALL / BET) */}
-                  {actionPill && !isActive && (
-                    <div
-                      className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold tracking-wide shadow backdrop-blur-sm ${actionPill.className}`}
-                    >
-                      {actionPill.label}
+                  {/* Winner Badge OR Current-Street Action Pill */}
+                  {isWinner ? (
+                    <div className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 border border-white text-[11px] font-mono font-black tracking-wide shadow-[0_0_18px_rgba(251,191,36,0.85)] whitespace-nowrap">
+                      🏆 WINNER{winnerAmount > 0 ? ` · +$${winnerAmount}` : ""}
                     </div>
+                  ) : (
+                    actionPill &&
+                    !isActive && (
+                      <div
+                        className={`px-2 py-0.5 rounded-full border text-[10px] font-mono font-bold tracking-wide shadow backdrop-blur-sm ${
+                          dimNonWinner ? "opacity-50" : ""
+                        } ${actionPill.className}`}
+                      >
+                        {actionPill.label}
+                      </div>
+                    )
                   )}
 
                   {/* Hole Cards */}
                   <div
                     className={`flex items-center -space-x-2 transition-all ${
-                      p.folded && !showCards ? "opacity-35 scale-90" : ""
+                      p.folded && !showCards
+                        ? "opacity-35 scale-90"
+                        : dimNonWinner
+                        ? "opacity-45"
+                        : ""
                     }`}
                   >
                     {showCards ? (
@@ -1537,16 +1598,22 @@ export default function App() {
                     className={[
                       "relative min-w-[126px] rounded-xl px-2.5 py-1.5 border backdrop-blur-md transition-all shadow-lg",
                       isWinner
-                        ? "bg-amber-950/90 border-amber-400 ring-2 ring-amber-400/60"
+                        ? "bg-gradient-to-b from-amber-900/95 to-slate-950/95 border-amber-300 ring-2 ring-amber-400 shadow-[0_0_28px_rgba(251,191,36,0.75)] scale-105"
                         : isActive
                         ? "bg-slate-900/95 border-emerald-400 ring-2 ring-emerald-400/50"
                         : p.folded
-                        ? "bg-slate-950/75 border-slate-800 opacity-55"
+                        ? "bg-slate-950/75 border-slate-800 opacity-45"
+                        : dimNonWinner
+                        ? "bg-slate-900/80 border-slate-700 opacity-50"
                         : "bg-slate-900/90 border-slate-700",
                     ].join(" ")}
                   >
                     <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-bold text-white truncate">
+                      <span
+                        className={`font-bold truncate ${
+                          isWinner ? "text-amber-200" : "text-white"
+                        }`}
+                      >
                         {p.name}
                       </span>
                       <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-emerald-300 border border-slate-700">
@@ -1557,7 +1624,11 @@ export default function App() {
                       <span className="text-amber-300 font-bold">
                         ${p.stack}
                       </span>
-                      {p.folded ? (
+                      {isWinner && winnerAmount > 0 ? (
+                        <span className="text-emerald-300 text-[10px] font-extrabold">
+                          +${winnerAmount}
+                        </span>
+                      ) : p.folded ? (
                         <span className="text-rose-400 text-[10px] uppercase font-bold">
                           Folded
                         </span>
@@ -1571,10 +1642,17 @@ export default function App() {
                         </span>
                       )}
                     </div>
-                    {p.isHero && heroHandLabel && (
-                      <div className="mt-0.5 text-[10px] font-mono text-emerald-300/90 truncate text-center border-t border-slate-800 pt-0.5">
-                        {heroHandLabel}
+                    {isWinner && winnerHandDesc ? (
+                      <div className="mt-1 text-[10px] font-semibold text-amber-200 truncate text-center border-t border-amber-500/40 pt-0.5 max-w-[150px]">
+                        {winnerHandDesc}
                       </div>
+                    ) : (
+                      p.isHero &&
+                      heroHandLabel && (
+                        <div className="mt-0.5 text-[10px] font-mono text-emerald-300/90 truncate text-center border-t border-slate-800 pt-0.5">
+                          {heroHandLabel}
+                        </div>
+                      )
                     )}
                   </div>
                 </div>
