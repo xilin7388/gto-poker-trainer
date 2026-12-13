@@ -247,3 +247,132 @@ export async function playCardFlipSound() {
     console.error("Failed to synthesize card deal sound:", err);
   }
 }
+
+/**
+ * Play a crisp, warm ascending two-note chime (E5 -> B5) for an OPTIMAL GTO play.
+ */
+export async function playOptimalSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const active = await ensureAudioContextActive(ctx);
+  if (!active) return;
+
+  const playNote = (freq: number, delay: number, duration: number, vol: number) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+
+    gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
+    gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + delay + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime + delay);
+    osc.stop(ctx.currentTime + delay + duration + 0.01);
+  };
+
+  try {
+    playNote(659.25, 0.0, 0.14, 0.12); // E5
+    playNote(987.77, 0.075, 0.22, 0.13); // B5
+  } catch (err) {
+    console.error("Failed to synthesize optimal sound:", err);
+  }
+}
+
+/**
+ * Play a soft, subtle neutral-descending cue (D4 -> C4) for INACCURACY / MISTAKE / CLOSE off-freq plays.
+ */
+export async function playMistakeSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const active = await ensureAudioContextActive(ctx);
+  if (!active) return;
+
+  const playTone = (freq: number, delay: number, duration: number, vol: number) => {
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(900, ctx.currentTime + delay);
+
+    gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
+    gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + delay + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime + delay);
+    osc.stop(ctx.currentTime + delay + duration + 0.01);
+  };
+
+  try {
+    playTone(293.66, 0.0, 0.1, 0.11); // D4
+    playTone(261.63, 0.085, 0.14, 0.1); // C4
+  } catch (err) {
+    console.error("Failed to synthesize mistake sound:", err);
+  }
+}
+
+/**
+ * Play a distinct, warm low descending thud (G3 -> Eb3) to flag a BLUNDER.
+ */
+export async function playBlunderSound() {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  const active = await ensureAudioContextActive(ctx);
+  if (!active) return;
+
+  const playLowTone = (freq: number, delay: number, duration: number, vol: number) => {
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
+    osc.frequency.exponentialRampToValueAtTime(freq * 0.92, ctx.currentTime + delay + duration);
+
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(520, ctx.currentTime + delay);
+    filter.Q.setValueAtTime(1.5, ctx.currentTime + delay);
+
+    gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
+    gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + delay + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + delay + duration);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime + delay);
+    osc.stop(ctx.currentTime + delay + duration + 0.01);
+  };
+
+  try {
+    playLowTone(196.0, 0.0, 0.13, 0.13); // G3
+    playLowTone(155.56, 0.11, 0.22, 0.14); // Eb3
+  } catch (err) {
+    console.error("Failed to synthesize blunder sound:", err);
+  }
+}
+
+/**
+ * Dispatch the right key-indicator audio cue for a graded Hero decision.
+ */
+export async function playGradeFeedbackSound(
+  tier: "OPTIMAL" | "INACCURACY" | "MISTAKE" | "BLUNDER",
+  isOffFreqLowLoss = false
+) {
+  if (tier === "BLUNDER") {
+    await playBlunderSound();
+  } else if (tier === "OPTIMAL" && !isOffFreqLowLoss) {
+    await playOptimalSound();
+  } else {
+    await playMistakeSound();
+  }
+}

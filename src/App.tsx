@@ -57,6 +57,7 @@ import { evaluate7Cards } from "./lib/pokerEvaluator";
 import {
   playCardFlipSound,
   playCheckSound,
+  playGradeFeedbackSound,
   playRaiseSound,
 } from "./lib/soundEffects";
 import MarkdownRenderer from "./components/MarkdownRenderer";
@@ -837,8 +838,15 @@ export default function App() {
       });
       const grade = gradeHeroAction(view, heroInput, gtoResult);
       const rngRoll = Math.floor(Math.random() * 100);
+      const isOffFreqLowLoss =
+        grade.tier === "OPTIMAL" &&
+        heroInput.action !== grade.optimalAction &&
+        grade.actionFrequency < 0.05;
 
       if (auditGateEnabled) {
+        if (soundEnabled) {
+          void playGradeFeedbackSound(grade.tier, isOffFreqLowLoss);
+        }
         setPendingAudit({
           tableSnapshot: snapshot,
           publicView: view,
@@ -851,6 +859,11 @@ export default function App() {
         // Apply immediately & record step for Post-Hand Review + Replayer
         const next = applyAction(tableState, heroInput);
         playActionSound(action);
+        if (soundEnabled) {
+          window.setTimeout(() => {
+            void playGradeFeedbackSound(grade.tier, isOffFreqLowLoss);
+          }, 150);
+        }
         if (
           action === "BET" ||
           action === "RAISE" ||
@@ -894,6 +907,7 @@ export default function App() {
       legalActions,
       clampedBetTo,
       playActionSound,
+      soundEnabled,
       triggerFlyingChip,
       appendLog,
     ]
