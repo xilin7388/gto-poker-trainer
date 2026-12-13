@@ -15,6 +15,7 @@ import {
   Plus,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   Volume2,
   VolumeX,
   X,
@@ -1168,6 +1169,7 @@ export default function App() {
       ? window.matchMedia("(max-width: 639px)").matches
       : false
   );
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -1205,10 +1207,184 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans selection:bg-emerald-500/30">
       {/* ================================================================== */}
-      {/* TOP HEADER BAR                                                     */}
+      {/* TOP HEADER BAR (Ultra-slim 1-row on mobile, full bar on desktop)   */}
       {/* ================================================================== */}
-      <header className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-3 sm:px-5 py-2.5">
-        <div className="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-2.5">
+      <header className="sticky top-0 z-30 bg-slate-950/95 backdrop-blur border-b border-slate-800 px-2.5 py-1.5 sm:px-5 sm:py-2.5">
+        {/* MOBILE COMPACT 1-ROW HEADER (< 640px) */}
+        <div className="sm:hidden flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shrink-0 shadow">
+              <Crown className="w-4 h-4 text-white" />
+            </div>
+            <span className="text-xs font-bold text-white truncate">
+              {mode === "6max" ? "6-Max" : "1v1"} · {stackDepthBB}BB
+            </span>
+            <span className="text-[10px] font-mono text-slate-400 shrink-0">
+              #{tableState.handNumber}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setShowLiveGtoModal(true)}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-[11px] font-semibold text-indigo-300 cursor-pointer"
+              title="Range & Stats"
+            >
+              <Grid3X3 className="w-3.5 h-3.5" />
+              <span>Range</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAuditGateEnabled((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold cursor-pointer ${
+                auditGateEnabled
+                  ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
+                  : "bg-slate-900 border-slate-700 text-slate-400"
+              }`}
+              title="Toggle GTO Audit Gate"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{auditGateEnabled ? "ON" : "OFF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              className={`p-1.5 rounded-lg border cursor-pointer ${
+                mobileMenuOpen
+                  ? "bg-slate-800 border-emerald-500/50 text-emerald-300"
+                  : "bg-slate-900 border-slate-700 text-slate-300"
+              }`}
+              title="Table Settings & Menu"
+            >
+              {mobileMenuOpen ? (
+                <X className="w-4 h-4" />
+              ) : (
+                <SlidersHorizontal className="w-4 h-4" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* MOBILE EXPANDABLE SETTINGS DRAWER */}
+        {mobileMenuOpen && (
+          <div className="sm:hidden mt-2 pt-2 border-t border-slate-800 space-y-2">
+            <div className="text-[11px] text-slate-400 font-mono flex items-center justify-between">
+              <span>
+                ${SMALL_BLIND}/${BIG_BLIND} (${stackDepthBB * BIG_BLIND}) · {sessionStats.handsCompleted} played · {sessionStats.heroWins} won
+              </span>
+              <span className="text-rose-300">
+                EV: -{sessionStats.cumulativeEvLossBB.toFixed(2)}bb
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleResetSession("6max", stackDepthBB);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                    mode === "6max"
+                      ? "bg-emerald-600 text-white"
+                      : "text-slate-400"
+                  }`}
+                >
+                  6-Max
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleResetSession("1v1", stackDepthBB);
+                    setMobileMenuOpen(false);
+                  }}
+                  className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                    mode === "1v1"
+                      ? "bg-emerald-600 text-white"
+                      : "text-slate-400"
+                  }`}
+                >
+                  1v1 HU
+                </button>
+              </div>
+
+              <div className="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800 font-mono">
+                {([20, 40, 100] as StackDepthBB[]).map((bb) => (
+                  <button
+                    key={bb}
+                    type="button"
+                    onClick={() => {
+                      handleResetSession(mode, bb);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`px-2 py-1 rounded-md text-[11px] font-semibold cursor-pointer ${
+                      stackDepthBB === bb
+                        ? "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                        : "text-slate-400"
+                    }`}
+                  >
+                    {bb}BB
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  handleTopUp();
+                  setMobileMenuOpen(false);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-[11px] font-semibold text-amber-300 cursor-pointer"
+              >
+                <Plus className="w-3 h-3" />
+                Top-Up
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSoundEnabled((s) => !s)}
+                className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 cursor-pointer"
+                title="Toggle Sound"
+              >
+                {soundEnabled ? (
+                  <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                ) : (
+                  <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setShowHowToPlay(true);
+                  setMobileMenuOpen(false);
+                }}
+                className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 cursor-pointer"
+                title="How to Play"
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {mode === "1v1" && (
+              <select
+                value={botProfile}
+                onChange={(e) => setBotProfile(e.target.value as BotProfile)}
+                className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs font-mono text-slate-200"
+              >
+                {BOT_PROFILE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    Bot: {opt.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+        )}
+
+        {/* DESKTOP FULL HEADER (>= 640px) */}
+        <div className="hidden sm:flex max-w-[1600px] mx-auto flex-wrap items-center justify-between gap-2.5">
           {/* Brand & Blinds */}
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-700 flex items-center justify-center shadow-lg shadow-emerald-950/50">
@@ -1296,10 +1472,10 @@ export default function App() {
             <button
               type="button"
               onClick={handleTopUp}
-              className="inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] sm:text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-amber-300 transition-colors cursor-pointer"
               title="Top up all stacks to full buy-in"
             >
-              <Plus className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <Plus className="w-3.5 h-3.5" />
               Top-Up
             </button>
 
@@ -1307,9 +1483,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowLiveGtoModal(true)}
-              className="inline-flex items-center gap-1 sm:gap-1.5 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-[11px] sm:text-xs font-semibold text-indigo-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-500/40 text-xs font-semibold text-indigo-300 transition-colors cursor-pointer"
             >
-              <Grid3X3 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <Grid3X3 className="w-3.5 h-3.5" />
               Range &amp; Stats
             </button>
 
@@ -1317,14 +1493,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => setAuditGateEnabled((v) => !v)}
-              className={`inline-flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-lg border text-[11px] sm:text-xs font-semibold transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                 auditGateEnabled
                   ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300"
                   : "bg-slate-900 border-slate-700 text-slate-400"
               }`}
               title="Toggle per-action GTO Decision Audit Gate"
             >
-              <ShieldCheck className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5" />
               Audit {auditGateEnabled ? "ON" : "OFF"}
             </button>
 
@@ -1381,12 +1557,12 @@ export default function App() {
       {/* ================================================================== */}
       {/* MAIN CONTENT: TABLE AREA + SIDEBAR                                 */}
       {/* ================================================================== */}
-      <main className="flex-1 max-w-[1600px] w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <main className="flex-1 max-w-[1600px] w-full mx-auto p-2 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-2 sm:gap-4">
         {/* LEFT/CENTER: FELT POKER TABLE + CONTROLS */}
-        <div className="lg:col-span-9 flex flex-col gap-3">
+        <div className="lg:col-span-9 flex flex-col gap-2 sm:gap-3">
           {/* Felt Casino Table */}
           <div
-            className="relative w-full h-[560px] sm:h-auto sm:min-h-[580px] rounded-3xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-2xl flex items-center justify-center"
+            className="relative w-full h-[465px] sm:h-auto sm:min-h-[580px] rounded-2xl sm:rounded-3xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-2xl flex items-center justify-center"
             style={{
               transform: `scale(${zoomPct / 100})`,
               transformOrigin: "top center",
@@ -1745,13 +1921,13 @@ export default function App() {
           {/* ============================================================== */}
           {/* HERO ACTION BAR OR FAST-FORWARD / NEXT HAND BAR                */}
           {/* ============================================================== */}
-          <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-3.5 shadow-xl">
+          <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-2.5 sm:p-3.5 shadow-xl">
             {tableState.handOver ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <CheckCircle className="w-5 h-5 text-emerald-400" />
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                <div className="flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
                   <div>
-                    <div className="text-sm font-bold text-white">
+                    <div className="text-xs sm:text-sm font-bold text-white">
                       Hand #{tableState.handNumber} Complete —{" "}
                       {tableState.winnerIds
                         .map(
@@ -1762,7 +1938,7 @@ export default function App() {
                         .join(", ")}{" "}
                       wins!
                     </div>
-                    <div className="text-xs text-slate-400 font-mono">
+                    <div className="text-[11px] sm:text-xs text-slate-400 font-mono">
                       {tableState.payouts
                         .map((pay) => {
                           const pl = tableState.players.find(
@@ -1779,35 +1955,35 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleDealNextHand}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white shadow-lg shadow-emerald-950/40 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 px-4 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-emerald-950/40 transition-colors cursor-pointer"
                 >
-                  <Play className="w-4 h-4" />
+                  <Play className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   Deal Next Hand
                 </button>
               </div>
             ) : heroPlayer?.folded ? (
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="text-sm text-slate-300">
+              <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
+                <div className="text-xs sm:text-sm text-slate-300">
                   You folded this hand. Bots are playing out the remaining streets…
                 </div>
                 <button
                   type="button"
                   onClick={handleFastForward}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 sm:gap-2 px-3.5 py-2 sm:px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                 >
-                  <FastForward className="w-4 h-4" />
+                  <FastForward className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   Fast-Forward to Showdown
                 </button>
               </div>
             ) : isHeroTurn && legalActions ? (
-              <div className="space-y-3">
+              <div className="space-y-2 sm:space-y-3">
                 {/* Primary Action Buttons */}
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   {legalActions.canFold && (
                     <button
                       type="button"
                       onClick={() => handleHeroActionClick("FOLD")}
-                      className="px-4 py-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                      className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-rose-600/90 hover:bg-rose-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                     >
                       Fold
                     </button>
@@ -1817,7 +1993,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleHeroActionClick("CHECK")}
-                      className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                      className="px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                     >
                       Check
                     </button>
@@ -1827,7 +2003,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleHeroActionClick("LIMP")}
-                      className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                      className="px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                     >
                       Limp ${legalActions.callAmount}
                     </button>
@@ -1837,7 +2013,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleHeroActionClick("CALL")}
-                      className="px-5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                      className="px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                     >
                       Call ${legalActions.callAmount}
                     </button>
@@ -1852,7 +2028,7 @@ export default function App() {
                           clampedBetTo
                         )
                       }
-                      className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                      className="px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                     >
                       {legalActions.canBet ? "Bet" : "Raise"} to ${clampedBetTo}
                     </button>
@@ -1864,7 +2040,7 @@ export default function App() {
                       onClick={() =>
                         handleHeroActionClick("ALL_IN", legalActions.allInTo)
                       }
-                      className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                      className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                     >
                       All-In (${legalActions.allInTo})
                     </button>
@@ -1873,7 +2049,7 @@ export default function App() {
 
                 {/* Quick-Bet Presets & Clamped Sizing Slider */}
                 {(legalActions.canBet || legalActions.canRaise) && (
-                  <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-800">
+                  <div className="flex flex-wrap items-center gap-2 sm:gap-3 pt-1.5 sm:pt-2 border-t border-slate-800">
                     <div className="flex items-center gap-1.5">
                       {quickBetPresets.map((preset) => (
                         <button
