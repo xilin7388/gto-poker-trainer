@@ -5,11 +5,31 @@
  */
 
 let audioCtx: AudioContext | null = null;
+let audioUnlocked = false;
+
+function configurePlaybackAudioSession(): void {
+  if (typeof navigator === "undefined") return;
+  try {
+    // iOS 17+ WebKit: allow game audio to play even when the hardware Silent/Ringer switch is on
+    const nav = navigator as Navigator & {
+      audioSession?: { type?: string };
+    };
+    if (nav.audioSession && nav.audioSession.type !== "playback") {
+      nav.audioSession.type = "playback";
+    }
+  } catch {
+    // Ignore on browsers without navigator.audioSession
+  }
+}
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === "undefined") return null;
+  configurePlaybackAudioSession();
   if (!audioCtx) {
-    const AudioContextClass = window.AudioContext || (window as any).webkitAudioContext;
+    const AudioContextClass =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
     if (AudioContextClass) {
       audioCtx = new AudioContextClass();
     }
@@ -17,8 +37,50 @@ function getAudioContext(): AudioContext | null {
   return audioCtx;
 }
 
+/**
+ * Synchronously unlocks iOS Safari / Chrome iOS Web Audio inside a direct user gesture.
+ * Plays a 1-sample silent buffer and resumes the AudioContext immediately.
+ */
+export function unlockAudioContext(): void {
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  configurePlaybackAudioSession();
+
+  if (ctx.state === "suspended") {
+    void ctx.resume().catch(() => {});
+  }
+
+  if (!audioUnlocked) {
+    try {
+      const buffer = ctx.createBuffer(1, 1, 22050);
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      source.start(0);
+      audioUnlocked = true;
+    } catch {
+      // Safe fallback
+    }
+  }
+}
+
+/**
+ * Attaches global first-touch/click listeners so iOS WebKit unlocks Web Audio
+ * on the user's very first tap anywhere in the app.
+ */
+export function installAudioUnlockListeners(): void {
+  if (typeof window === "undefined") return;
+  const unlock = () => {
+    unlockAudioContext();
+  };
+  window.addEventListener("touchstart", unlock, { passive: true });
+  window.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("click", unlock, { passive: true });
+}
+
 // Resume AudioContext on user action to satisfy browser auto-play policies
 async function ensureAudioContextActive(ctx: AudioContext): Promise<boolean> {
+  configurePlaybackAudioSession();
   if (ctx.state === "suspended") {
     try {
       await ctx.resume();
@@ -274,8 +336,8 @@ export async function playOptimalSound() {
   };
 
   try {
-    playNote(659.25, 0.0, 0.14, 0.12); // E5
-    playNote(987.77, 0.075, 0.22, 0.13); // B5
+    playNote(659.25, 0.0, 0.16, 0.28); // E5
+    playNote(987.77, 0.08, 0.25, 0.3); // B5
   } catch (err) {
     console.error("Failed to synthesize optimal sound:", err);
   }
@@ -299,7 +361,7 @@ export async function playMistakeSound() {
     osc.frequency.setValueAtTime(freq, ctx.currentTime + delay);
 
     filter.type = "lowpass";
-    filter.frequency.setValueAtTime(900, ctx.currentTime + delay);
+    filter.frequency.setValueAtTime(1100, ctx.currentTime + delay);
 
     gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
     gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + delay + 0.01);
@@ -313,8 +375,8 @@ export async function playMistakeSound() {
   };
 
   try {
-    playTone(293.66, 0.0, 0.1, 0.11); // D4
-    playTone(261.63, 0.085, 0.14, 0.1); // C4
+    playTone(329.63, 0.0, 0.12, 0.26); // E4
+    playTone(261.63, 0.09, 0.16, 0.24); // C4
   } catch (err) {
     console.error("Failed to synthesize mistake sound:", err);
   }
@@ -339,7 +401,7 @@ export async function playBlunderSound() {
     osc.frequency.exponentialRampToValueAtTime(freq * 0.92, ctx.currentTime + delay + duration);
 
     filter.type = "lowpass";
-    filter.frequency.setValueAtTime(520, ctx.currentTime + delay);
+    filter.frequency.setValueAtTime(680, ctx.currentTime + delay);
     filter.Q.setValueAtTime(1.5, ctx.currentTime + delay);
 
     gain.gain.setValueAtTime(0.001, ctx.currentTime + delay);
@@ -354,8 +416,8 @@ export async function playBlunderSound() {
   };
 
   try {
-    playLowTone(196.0, 0.0, 0.13, 0.13); // G3
-    playLowTone(155.56, 0.11, 0.22, 0.14); // Eb3
+    playLowTone(220.0, 0.0, 0.14, 0.28); // A3
+    playLowTone(164.81, 0.11, 0.24, 0.3); // E3
   } catch (err) {
     console.error("Failed to synthesize blunder sound:", err);
   }

@@ -60,7 +60,9 @@ import {
   playCardFlipSound,
   playCheckSound,
   playGradeFeedbackSound,
+  playOptimalSound,
   playRaiseSound,
+  unlockAudioContext,
 } from "./lib/soundEffects";
 import {
   loadFlightPack,
@@ -871,6 +873,9 @@ export default function App() {
   const handleHeroActionClick = useCallback(
     (action: ActionType, amount?: number) => {
       if (!isHeroTurn || !heroPlayer) return;
+      if (soundEnabled) {
+        unlockAudioContext();
+      }
 
       let resolvedAmount = amount;
       if ((action === "BET" || action === "RAISE") && legalActions) {
@@ -1428,7 +1433,16 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setSoundEnabled((s) => !s)}
+                onClick={() =>
+                  setSoundEnabled((s) => {
+                    const next = !s;
+                    if (next) {
+                      unlockAudioContext();
+                      void playOptimalSound();
+                    }
+                    return next;
+                  })
+                }
                 className="p-1.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 cursor-pointer"
                 title="Toggle Sound"
               >
