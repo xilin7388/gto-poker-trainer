@@ -54,21 +54,18 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Navigation requests: cache-first with background refresh, fallback to /index.html offline
+  // Navigation requests: network-first so fresh deploys appear immediately online, instant cache fallback offline
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match('/index.html').then((cached) => {
-        const networkFetch = fetch(req)
-          .then((res) => {
-            if (res && res.ok) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((c) => c.put('/index.html', copy));
-            }
-            return res;
-          })
-          .catch(() => cached);
-        return cached || networkFetch;
-      })
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put('/index.html', copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match('/index.html'))
     );
     return;
   }

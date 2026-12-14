@@ -318,9 +318,9 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
       : grade.optimalAction;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-2 sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-2 pb-4 sm:p-4">
       <div
-        className={`w-full max-w-3xl max-h-[90dvh] flex flex-col bg-slate-900 border ${tierStyle.border} rounded-2xl shadow-2xl overflow-hidden text-slate-100`}
+        className={`w-full max-w-3xl max-h-[82dvh] sm:max-h-[90dvh] flex flex-col bg-slate-900 border ${tierStyle.border} rounded-2xl shadow-2xl overflow-hidden text-slate-100`}
       >
         {/* Top Bar */}
         <div className="shrink-0 px-3 py-2.5 sm:px-4 sm:py-3 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
@@ -555,25 +555,25 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
           )}
         </div>
 
-        {/* Footer Actions (always pinned at bottom on mobile & desktop) */}
-        <div className="shrink-0 px-3 py-2.5 sm:px-4 sm:py-3 bg-slate-950/95 border-t border-slate-800 flex items-center justify-between gap-2">
+        {/* Footer Actions (always pinned at bottom, 44px+ thumb-friendly on mobile) */}
+        <div className="shrink-0 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-3 bg-slate-950/95 border-t border-slate-800 flex items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={onUndo}
-            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 transition-colors cursor-pointer"
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 active:scale-[0.98] border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 transition-all cursor-pointer"
           >
-            <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <RotateCcw className="w-4 h-4 shrink-0" />
             <span className="sm:hidden">Undo</span>
             <span className="hidden sm:inline">Undo Move &amp; Decide Again</span>
           </button>
           <button
             type="button"
             onClick={onContinue}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-emerald-900/40 transition-colors cursor-pointer"
+            className="flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-5 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-sm font-bold text-white shadow-lg shadow-emerald-900/50 transition-all cursor-pointer"
           >
-            <span className="sm:hidden">Continue</span>
+            <span className="sm:hidden">Apply &amp; Continue</span>
             <span className="hidden sm:inline">Apply Action &amp; Continue Play</span>
-            <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
         </div>
       </div>
