@@ -556,8 +556,12 @@ function buildPostHandReview(
     `- **Outcome**: ${heroWon ? `Won $${heroPayout}` : `Winner: ${winnerNames || "Opponent"}`} · Final Stage: \`${state.stage}\` · Total EV Loss: \`-${totalEvLossBB.toFixed(2)} bb\``,
   ].join("\n");
 
-  const optimalSteps = steps.filter((s) => s.grade.tier === "OPTIMAL");
-  const leakySteps = steps.filter((s) => s.grade.tier !== "OPTIMAL");
+  const optimalSteps = steps.filter(
+    (s) => s.grade.tier === "OPTIMAL" || s.grade.tier === "INACCURACY"
+  );
+  const leakySteps = steps.filter(
+    (s) => s.grade.tier !== "OPTIMAL" && s.grade.tier !== "INACCURACY"
+  );
 
   const goodPlayMd =
     optimalSteps.length > 0
@@ -902,9 +906,11 @@ export default function App() {
       const grade = gradeHeroAction(view, heroInput, gtoResult);
       const rngRoll = Math.floor(Math.random() * 100);
       const isOffFreqLowLoss =
-        grade.tier === "OPTIMAL" &&
+        (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
         heroInput.action !== grade.optimalAction &&
         grade.actionFrequency < 0.05;
+      const displayTier: GTOGradeTier =
+        grade.tier === "INACCURACY" ? "OPTIMAL" : grade.tier;
 
       if (auditGateEnabled) {
         if (soundEnabled) {
@@ -955,9 +961,9 @@ export default function App() {
         appendLog({
           street: snapshot.stage,
           actor: `You (${heroPlayer.position})`,
-          text: `${action}${resolvedAmount ? ` to $${resolvedAmount}` : ""} · ${grade.tier} (-${grade.evLossBB.toFixed(2)}bb)`,
+          text: `${action}${resolvedAmount ? ` to $${resolvedAmount}` : ""} · ${displayTier} (-${grade.evLossBB.toFixed(2)}bb)`,
           tone: "grade",
-          tier: grade.tier,
+          tier: displayTier,
         });
         setTableState(next);
       }
@@ -1010,12 +1016,14 @@ export default function App() {
       },
     ]);
 
+    const displayTier: GTOGradeTier =
+      grade.tier === "INACCURACY" ? "OPTIMAL" : grade.tier;
     appendLog({
       street: tableSnapshot.stage,
       actor: `You (${heroSeat?.position ?? "Hero"})`,
-      text: `${heroAction.action}${heroAction.amount ? ` to $${heroAction.amount}` : ""} · ${grade.tier} (-${grade.evLossBB.toFixed(2)}bb)`,
+      text: `${heroAction.action}${heroAction.amount ? ` to $${heroAction.amount}` : ""} · ${displayTier} (-${grade.evLossBB.toFixed(2)}bb)`,
       tone: "grade",
-      tier: grade.tier,
+      tier: displayTier,
     });
 
     setPendingAudit(null);
@@ -2359,7 +2367,10 @@ export default function App() {
                     <span>
                       Verdict:{" "}
                       <strong className="text-sky-300">
-                        {activeReplayerStep.grade.tier} (-
+                        {activeReplayerStep.grade.tier === "INACCURACY"
+                          ? "OPTIMAL"
+                          : activeReplayerStep.grade.tier}{" "}
+                        (-
                         {activeReplayerStep.grade.evLossBB.toFixed(2)}bb)
                       </strong>
                     </span>

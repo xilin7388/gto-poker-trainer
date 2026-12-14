@@ -432,7 +432,7 @@ export async function playGradeFeedbackSound(
 ) {
   if (tier === "BLUNDER") {
     await playBlunderSound();
-  } else if (tier === "OPTIMAL" && !isOffFreqLowLoss) {
+  } else if ((tier === "OPTIMAL" || tier === "INACCURACY") && !isOffFreqLowLoss) {
     await playOptimalSound();
   } else {
     await playMistakeSound();

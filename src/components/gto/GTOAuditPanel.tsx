@@ -194,10 +194,10 @@ const TIER_STYLES: Record<
     label: "OPTIMAL",
   },
   INACCURACY: {
-    badge: "bg-sky-500/20 text-sky-300 border-sky-500/50",
-    border: "border-sky-500/40",
-    icon: <AlertTriangle className="w-4 h-4 text-sky-400" />,
-    label: "INACCURACY",
+    badge: "bg-emerald-500/20 text-emerald-300 border-emerald-500/50",
+    border: "border-emerald-500/40",
+    icon: <CheckCircle2 className="w-4 h-4 text-emerald-400" />,
+    label: "OPTIMAL",
   },
   MISTAKE: {
     badge: "bg-amber-500/20 text-amber-300 border-amber-500/50",
@@ -241,12 +241,14 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<"audit" | "matrix" | "macro">("audit");
   const isOffFreqLowLoss =
-    grade.tier === "OPTIMAL" &&
+    (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
     heroAction.action !== grade.optimalAction &&
     grade.actionFrequency < 0.05;
   const tierStyle = isOffFreqLowLoss
     ? {
-        ...TIER_STYLES.INACCURACY,
+        badge: "bg-sky-500/20 text-sky-300 border-sky-500/50",
+        border: "border-sky-500/40",
+        icon: <AlertTriangle className="w-4 h-4 text-sky-400" />,
         label: "CLOSE (OFF-FREQ)",
       }
     : TIER_STYLES[grade.tier];
