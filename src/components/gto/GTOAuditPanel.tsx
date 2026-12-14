@@ -316,13 +316,13 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
       : grade.optimalAction;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-3 sm:p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-2 sm:p-4">
       <div
-        className={`w-full max-w-3xl bg-slate-900 border ${tierStyle.border} rounded-2xl shadow-2xl overflow-hidden text-slate-100 my-auto`}
+        className={`w-full max-w-3xl max-h-[90dvh] flex flex-col bg-slate-900 border ${tierStyle.border} rounded-2xl shadow-2xl overflow-hidden text-slate-100`}
       >
         {/* Top Bar */}
-        <div className="px-4 py-3 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+        <div className="shrink-0 px-3 py-2.5 sm:px-4 sm:py-3 bg-slate-950/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold border ${tierStyle.badge}`}
             >
@@ -356,11 +356,11 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
         </div>
 
         {/* Tabs */}
-        <div className="px-4 pt-2.5 bg-slate-900 border-b border-slate-800 flex items-center gap-1">
+        <div className="shrink-0 px-3 sm:px-4 pt-2 bg-slate-900 border-b border-slate-800 flex items-center gap-1">
           <button
             type="button"
             onClick={() => setActiveTab("audit")}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
               activeTab === "audit"
                 ? "border-emerald-400 text-emerald-300 bg-slate-800/70"
                 : "border-transparent text-slate-400 hover:text-slate-200"
@@ -372,19 +372,19 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
           <button
             type="button"
             onClick={() => setActiveTab("matrix")}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
               activeTab === "matrix"
                 ? "border-emerald-400 text-emerald-300 bg-slate-800/70"
                 : "border-transparent text-slate-400 hover:text-slate-200"
             }`}
           >
             <Grid3X3 className="w-3.5 h-3.5" />
-            13×13 Range Matrix
+            13×13 Matrix
           </button>
           <button
             type="button"
             onClick={() => setActiveTab("macro")}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-semibold rounded-t-lg border-b-2 transition-colors ${
               activeTab === "macro"
                 ? "border-emerald-400 text-emerald-300 bg-slate-800/70"
                 : "border-transparent text-slate-400 hover:text-slate-200"
@@ -395,8 +395,8 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
           </button>
         </div>
 
-        {/* Body */}
-        <div className="p-4 max-h-[68vh] overflow-y-auto space-y-4">
+        {/* Body (scrolls independently so footer stays pinned on mobile) */}
+        <div className="flex-1 min-h-0 p-3 sm:p-4 overflow-y-auto space-y-3 sm:space-y-4">
           {activeTab === "audit" && (
             <>
               {/* Frequency Bar */}
@@ -553,23 +553,25 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
           )}
         </div>
 
-        {/* Footer Actions */}
-        <div className="px-4 py-3 bg-slate-950/90 border-t border-slate-800 flex flex-wrap items-center justify-between gap-2">
+        {/* Footer Actions (always pinned at bottom on mobile & desktop) */}
+        <div className="shrink-0 px-3 py-2.5 sm:px-4 sm:py-3 bg-slate-950/95 border-t border-slate-800 flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={onUndo}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-3 py-2 sm:px-4 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs sm:text-sm font-semibold text-slate-200 transition-colors cursor-pointer"
           >
-            <RotateCcw className="w-4 h-4" />
-            Undo Move &amp; Decide Again
+            <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+            <span className="sm:hidden">Undo</span>
+            <span className="hidden sm:inline">Undo Move &amp; Decide Again</span>
           </button>
           <button
             type="button"
             onClick={onContinue}
-            className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-emerald-900/40 transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 sm:px-5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs sm:text-sm font-bold text-white shadow-lg shadow-emerald-900/40 transition-colors cursor-pointer"
           >
-            Apply Action &amp; Continue Play
-            <ArrowRight className="w-4 h-4" />
+            <span className="sm:hidden">Continue</span>
+            <span className="hidden sm:inline">Apply Action &amp; Continue Play</span>
+            <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           </button>
         </div>
       </div>
