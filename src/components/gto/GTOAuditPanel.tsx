@@ -7,6 +7,7 @@ import {
   ArrowRight,
   BarChart3,
   Grid3X3,
+  HelpCircle,
   ShieldCheck,
 } from "lucide-react";
 import type {
@@ -240,6 +241,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
   onUndo,
 }) => {
   const [activeTab, setActiveTab] = useState<"audit" | "matrix" | "macro">("audit");
+  const [showDefinitions, setShowDefinitions] = useState<boolean>(false);
   const isOffFreqLowLoss =
     (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
     heroAction.action !== grade.optimalAction &&
@@ -518,21 +520,120 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
                   </div>
                 )}
 
-                {/* Key Stats Strip (Preserved) */}
-                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap gap-3 text-[11px] font-mono text-slate-400">
-                  <span>SPR: {gtoResult.spr.toFixed(2)}</span>
-                  {gtoResult.potOdds !== undefined && gtoResult.potOdds > 0 && (
-                    <span>Pot Odds: {(gtoResult.potOdds * 100).toFixed(1)}%</span>
-                  )}
-                  {!(gtoResult.street === "PREFLOP" && gtoResult.spotId.toLowerCase().includes("rfi")) &&
-                    gtoResult.mdf !== undefined &&
-                    gtoResult.mdf < 1 && (
-                      <span>MDF: {(gtoResult.mdf * 100).toFixed(1)}%</span>
+                {/* Key Stats Strip + Definitions Toggle */}
+                <div className="pt-2 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap gap-3 text-[11px] font-mono text-slate-400">
+                    <span>SPR: {gtoResult.spr.toFixed(2)}</span>
+                    {gtoResult.potOdds !== undefined && gtoResult.potOdds > 0 && (
+                      <span>Pot Odds: {(gtoResult.potOdds * 100).toFixed(1)}%</span>
                     )}
-                  {gtoResult.handEquity !== undefined && (
-                    <span>Hand Equity: {(gtoResult.handEquity * 100).toFixed(1)}%</span>
-                  )}
+                    {!(gtoResult.street === "PREFLOP" && gtoResult.spotId.toLowerCase().includes("rfi")) &&
+                      gtoResult.mdf !== undefined &&
+                      gtoResult.mdf < 1 && (
+                        <span>MDF: {(gtoResult.mdf * 100).toFixed(1)}%</span>
+                      )}
+                    {gtoResult.handEquity !== undefined && (
+                      <span>Hand Equity: {(gtoResult.handEquity * 100).toFixed(1)}%</span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowDefinitions((v) => !v)}
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold transition-colors cursor-pointer ${
+                      showDefinitions
+                        ? "bg-indigo-500/20 border-indigo-400/50 text-indigo-200"
+                        : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white hover:border-slate-500"
+                    }`}
+                  >
+                    <HelpCircle className="w-3 h-3" />
+                    {showDefinitions ? "Hide Definitions" : "Explain Terms"}
+                  </button>
                 </div>
+
+                {/* Collapsible Plain-English Term Definitions (Populated with Live Hand Math) */}
+                {showDefinitions && (() => {
+                  const eqPct =
+                    gtoResult.handEquity !== undefined
+                      ? Math.round(gtoResult.handEquity * 100)
+                      : null;
+                  const potOddsPct =
+                    gtoResult.potOdds !== undefined && gtoResult.potOdds > 0
+                      ? Math.round(gtoResult.potOdds * 100)
+                      : null;
+                  const totalPotAfterCall = view.pot + view.toCall;
+
+                  return (
+                    <div className="mt-2 rounded-lg bg-slate-900/95 border border-indigo-500/30 p-3 space-y-2 text-xs text-slate-300 leading-relaxed">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-indigo-300">
+                        Plain-English Definitions (This Hand)
+                      </div>
+
+                      {eqPct !== null && (
+                        <p>
+                          <strong className="text-slate-100">
+                            Your hand equity ({eqPct}%):
+                          </strong>{" "}
+                          Against all the hands your opponent could realistically have here (their{" "}
+                          <em>range</em>), your hand wins roughly{" "}
+                          <strong className="text-emerald-300">{eqPct} out of 100 times</strong> on
+                          average.
+                        </p>
+                      )}
+
+                      {potOddsPct !== null && view.toCall > 0 ? (
+                        <p>
+                          <strong className="text-slate-100">
+                            Pot odds ({potOddsPct}%):
+                          </strong>{" "}
+                          The break-even price the pot is offering you. Here, calling{" "}
+                          <span className="font-mono text-sky-300">${view.toCall}</span> into a{" "}
+                          <span className="font-mono text-amber-300">${view.pot}</span> pot (to win{" "}
+                          <span className="font-mono text-amber-300">${totalPotAfterCall}</span>{" "}
+                          total:{" "}
+                          <span className="font-mono text-slate-200">
+                            ${view.toCall} ÷ ${totalPotAfterCall} = {potOddsPct}%
+                          </span>
+                          ) means you need to win at least{" "}
+                          <strong className="text-sky-300">{potOddsPct}%</strong> of the time to
+                          break even.
+                        </p>
+                      ) : (
+                        <p>
+                          <strong className="text-slate-100">Pot odds:</strong> The break-even win
+                          rate needed to call a bet (call amount ÷ total pot after calling). Right
+                          now there is nothing to call.
+                        </p>
+                      )}
+
+                      {eqPct !== null && potOddsPct !== null && view.toCall > 0 && (
+                        <p className="rounded-md bg-slate-950/80 border border-slate-800 px-2.5 py-1.5">
+                          <strong className="text-emerald-300">
+                            The takeaway ({eqPct}% {eqPct >= potOddsPct ? "≥" : "<"} {potOddsPct}%):
+                          </strong>{" "}
+                          {eqPct >= potOddsPct
+                            ? `You only need to win ${potOddsPct}% of the time to break even, and you actually win ${eqPct}% of the time. That's a mathematical edge — folding leaves money on the table, so continuing makes money in the long run.`
+                            : `You need to win ${potOddsPct}% of the time to break even, but your hand only wins about ${eqPct}% against Villain's range — calling loses money unless you have strong implied odds to win extra chips on later streets.`}
+                        </p>
+                      )}
+
+                      <p>
+                        <strong className="text-slate-100">
+                          SPR ({gtoResult.spr.toFixed(2)}):
+                        </strong>{" "}
+                        Stack-to-Pot Ratio (effective stack ÷ pot). Low SPR (&lt;3) means strong top
+                        pairs generally play for all-in; deep SPR (&gt;10) means avoid stacking off
+                        lightly with one pair.
+                      </p>
+
+                      <p>
+                        <strong className="text-slate-100">MDF (Min. Defense Frequency):</strong>{" "}
+                        How often you should continue (call or raise) when facing a bet so your
+                        opponent can&apos;t profitably bluff you with any two cards.
+                      </p>
+                    </div>
+                  );
+                })()}
               </div>
             </>
           )}
