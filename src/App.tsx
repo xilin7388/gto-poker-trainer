@@ -11,7 +11,6 @@ import {
   Grid3X3,
   HelpCircle,
   History,
-  Plane,
   Play,
   Plus,
   RotateCcw,
@@ -721,7 +720,6 @@ export default function App() {
   const [flightPack, setFlightPack] = useState<FlightPackState | null>(() =>
     loadFlightPack()
   );
-  const [preloadingFlight, setPreloadingFlight] = useState<boolean>(false);
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? !navigator.onLine : false
   );
@@ -748,16 +746,6 @@ export default function App() {
       cumulativeEvLossBB: sessionStats.cumulativeEvLossBB,
     });
   }, [mode, stackDepthBB, tableState.handNumber, sessionStats]);
-
-  const handlePreloadFlightPack = useCallback(async () => {
-    setPreloadingFlight(true);
-    try {
-      const res = await preloadFlightPack(100);
-      setFlightPack(res.pack);
-    } finally {
-      setPreloadingFlight(false);
-    }
-  }, []);
 
   // Auto-preload 100-hand Flight Pack & warm offline PWA cache automatically on startup
   useEffect(() => {
@@ -1562,30 +1550,6 @@ export default function App() {
               </button>
             </div>
 
-            {/* Flight Mode / Offline 100-Hand Preload */}
-            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
-              <button
-                type="button"
-                onClick={() => void handlePreloadFlightPack()}
-                disabled={preloadingFlight}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer transition-colors ${
-                  flightPack
-                    ? "bg-sky-500/15 border-sky-400/40 text-sky-300"
-                    : "bg-slate-900 border-slate-700 text-slate-200 hover:border-sky-400/50"
-                }`}
-              >
-                <Plane className="w-3.5 h-3.5" />
-                {preloadingFlight
-                  ? "Caching for Flight…"
-                  : flightPack
-                  ? `Offline Ready · ${flightPack.totalHands}+ Hands`
-                  : "Preload 100 Hands for Flight"}
-              </button>
-              <span className="text-[10px] text-slate-400">
-                Tip: Share → Add to Home Screen
-              </span>
-            </div>
-
             {/* Grading Strictness Toggle (Beginner 5% default vs Pro 2.5%) */}
             <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
               <span className="text-[11px] text-slate-400 font-semibold">
@@ -1782,26 +1746,6 @@ export default function App() {
                 Pro
               </button>
             </div>
-
-            {/* Offline Flight Mode Preload */}
-            <button
-              type="button"
-              onClick={() => void handlePreloadFlightPack()}
-              disabled={preloadingFlight}
-              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                flightPack
-                  ? "bg-sky-500/15 border-sky-400/40 text-sky-300"
-                  : "bg-slate-900 border-slate-700 text-slate-300 hover:text-white"
-              }`}
-              title="Cache app assets & preload 100+ offline hands for airplane mode"
-            >
-              <Plane className="w-3.5 h-3.5" />
-              {preloadingFlight
-                ? "Caching…"
-                : flightPack
-                ? "Offline Ready"
-                : "Flight Mode"}
-            </button>
 
             {/* Zoom Controls */}
             <div className="hidden md:inline-flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-lg px-1.5 py-1">
