@@ -1799,11 +1799,11 @@ export default function App() {
                               +${pay.amount}
                             </strong>
                           </span>
-                          {pay.handDescription && (
+                          {pay.handName && (
                             <>
-                              <span className="text-amber-300/60 hidden sm:inline">·</span>
-                              <span className="text-amber-100/90 font-normal hidden sm:inline">
-                                {pay.handDescription}
+                              <span className="text-amber-300/60">·</span>
+                              <span className="text-amber-100 font-semibold">
+                                {pay.handName}
                               </span>
                             </>
                           )}
@@ -1932,8 +1932,8 @@ export default function App() {
                 0
               );
               const winnerHandDesc = winnerPayouts.find(
-                (pay) => pay.handDescription
-              )?.handDescription;
+                (pay) => pay.handName
+              )?.handName;
               const showCards = Boolean(p.holeCards && p.holeCards.length === 2);
               const actionPill = getSeatActionPill(
                 p,

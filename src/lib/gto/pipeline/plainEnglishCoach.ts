@@ -8,6 +8,7 @@ import type {
   PreflopFrequencies,
 } from "../../../types";
 import type { PlayerActionInput, PublicGameView } from "../../engine/types";
+import { evaluate7Cards } from "../../pokerEvaluator";
 import {
   getPreflopRangeMatrix,
   toCanonicalHand,
@@ -449,8 +450,26 @@ function buildPostflopCoaching(
   const bb = Math.max(view.bigBlind, 1);
   const optimal = grade.optimalAction;
   const optFreqPct = Math.round((gtoResult.freqs[optimal] ?? 0) * 100);
+  const isRiver = gtoResult.street === "RIVER";
   const street = gtoResult.street.charAt(0) + gtoResult.street.slice(1).toLowerCase();
-  const handLabel = hand ? hand.canonical : "Your hand";
+  const baseHandLabel = hand ? hand.canonical : "Your hand";
+
+  // Evaluate Hero's exact made hand on the board (e.g. "Straight, Queen-High")
+  const evaluated =
+    view.board.length >= 3 && view.viewerHoleCards && view.viewerHoleCards.length === 2
+      ? evaluate7Cards(view.viewerHoleCards, view.board)
+      : null;
+  const madeHandDesc = evaluated?.rankName ?? null;
+  const madeCategory = evaluated?.rankType ?? 0;
+  const isStrongMadeHand = madeCategory >= 2; // Two Pair, Trips/Set, Straight, Flush, Full House+
+  const isMonsterHand = madeCategory >= 4; // Straight, Flush, Full House, Quads, Straight Flush
+
+  const handLabel = madeHandDesc
+    ? `${baseHandLabel} (${madeHandDesc})`
+    : baseHandLabel;
+
+  const hero = view.players.find((p) => p.id === view.viewerPlayerId);
+  const heroPos = hero?.position ?? view.viewerPosition ?? "Hero";
   const handEqPct =
     gtoResult.handEquity !== undefined ? Math.round(gtoResult.handEquity * 100) : null;
   const potOddsPct =
@@ -459,26 +478,80 @@ function buildPostflopCoaching(
       : null;
 
   const optText = formatActionPlain(optimal, gtoResult.recommendedSizingBB, bb);
-  const heroText = formatActionPlain(heroAction.action);
+  const heroAmountStr =
+    heroAction.amount && (heroAction.action === "BET" || heroAction.action === "RAISE")
+      ? ` to $${heroAction.amount}`
+      : "";
+  const heroText = `${formatActionPlain(heroAction.action)}${heroAmountStr}`;
   const heroMatchedOptimal = heroAction.action === optimal;
   const heroFreqPct = Math.round(grade.actionFrequency * 100);
+  const isGoodTier = grade.tier === "OPTIMAL" || grade.tier === "INACCURACY";
 
   let headline: string;
-  if (heroMatchedOptimal && grade.tier === "OPTIMAL") {
-    headline = `Nice ${street.toLowerCase()} play — ${handLabel} favors ${optText} (${optFreqPct}% GTO) on this board.`;
-  } else if (!heroMatchedOptimal && grade.actionFrequency >= 0.1) {
+  if (heroMatchedOptimal && isGoodTier) {
+    headline = `Nice ${street.toLowerCase()} play — with ${handLabel}, GTO favors ${optText} (${optFreqPct}%).`;
+  } else if (
+    optimal === "ALL_IN" &&
+    (heroAction.action === "RAISE" || heroAction.action === "BET") &&
+    !isGoodTier
+  ) {
+    const allInDollars =
+      view.legalActions?.allInTo ??
+      ((hero?.currentBet ?? 0) + (hero?.stack ?? 0));
+    headline = `With ${handLabel} on the ${street.toLowerCase()} from ${heroPos}, go all-in ($${allInDollars}) rather than ${heroText} — a partial raise leaves awkward chips behind instead of getting full value.`;
+  } else if (!heroMatchedOptimal && isGoodTier && grade.actionFrequency >= 0.1) {
     headline = `Valid mixed ${street.toLowerCase()} line — ${handLabel} uses ${heroText} ${heroFreqPct}% of the time here (primary GTO play is ${optText} at ${optFreqPct}%).`;
-  } else if (grade.tier === "OPTIMAL") {
-    headline = `Close in EV, but off-strategy — you chose ${heroText} (${heroFreqPct}% GTO, -${grade.evLossBB.toFixed(2)}bb), while ${handLabel} favors ${optText} (${optFreqPct}% GTO) on this board.`;
+  } else if (isGoodTier) {
+    headline = `Close in EV, but off-strategy — you chose ${heroText} (${heroFreqPct}% GTO, -${grade.evLossBB.toFixed(2)}bb), while ${handLabel} favors ${optText} (${optFreqPct}% GTO).`;
   } else {
-    headline = `On the ${street.toLowerCase()}, ${handLabel} plays best as a ${optText} (${optFreqPct}% GTO) rather than ${heroText} (${heroFreqPct}% GTO).`;
+    headline = `On the ${street.toLowerCase()}, ${handLabel} plays best as ${optText} (${optFreqPct}% GTO) rather than ${heroText}.`;
   }
 
-  const whyHeading = `Why ${optimal} Fits This ${street}`;
+  const whyHeading =
+    optimal === "ALL_IN"
+      ? `Why Going All-In Fits This ${street}`
+      : `Why ${optimal} Fits This ${street}`;
   const whyBullets: CoachingBullet[] = [];
   const quickAdjustments: CoachingBullet[] = [];
 
-  // 1. Hand equity vs pot odds
+  // 1. Explicit Made-Hand & Value/All-In Reasoning (especially for Straight/Flush/Two Pair+)
+  if (madeHandDesc && isStrongMadeHand) {
+    if (optimal === "ALL_IN") {
+      whyBullets.push({
+        title: `Strong made hand — ${madeHandDesc}`,
+        body: `You hold a ${madeHandDesc}${
+          heroPos ? ` from ${heroPos}` : ""
+        } at a low SPR (${gtoResult.spr.toFixed(1)}). ${
+          isRiver
+            ? "With no cards left to come, shoving all-in extracts maximum value from Villain's worse hands (two pair, sets, strong top pairs, and lower straights) instead of making a partial raise that commits your stack awkwardly."
+            : "With stacks shallow relative to the pot, moving all-in maximizes value and denies equity cleanly."
+        }`,
+      });
+    } else if (optimal === "BET" || optimal === "RAISE") {
+      whyBullets.push({
+        title: `Strong made hand — ${madeHandDesc}`,
+        body: `You hold a ${madeHandDesc}${
+          heroPos ? ` from ${heroPos}` : ""
+        }. ${
+          isRiver
+            ? "On the river, strong made hands bet or raise for thin-to-thick value against Villain's bluff-catchers and weaker two-pair/top-pair holdings."
+            : "Betting/raising builds the pot for value while charging Villain's draws and weaker pairs."
+        }`,
+      });
+    } else if (optimal === "CALL") {
+      whyBullets.push({
+        title: `Made hand — ${madeHandDesc}`,
+        body: `You hold a ${madeHandDesc}, which is strong enough to continue as a profitable call while keeping Villain's bluffs in their range.`,
+      });
+    }
+  } else if (madeHandDesc && isRiver) {
+    whyBullets.push({
+      title: `Your river hand — ${madeHandDesc}`,
+      body: `With ${madeHandDesc} and no cards left to come, your river decision comes down to whether you beat enough of Villain's value/bluff range to bet for value, bluff-catch, or fold.`,
+    });
+  }
+
+  // 2. Hand equity vs pot odds
   if (handEqPct !== null) {
     if (potOddsPct !== null && view.toCall > 0) {
       const ahead = handEqPct >= potOddsPct;
@@ -486,7 +559,9 @@ function buildPostflopCoaching(
         title: "Your hand equity vs. pot odds",
         body: `Your hand has roughly ${handEqPct}% equity against Villain's likely range, and calling requires ${potOddsPct}% to break even. ${
           ahead
-            ? "You have enough equity to continue profitably."
+            ? isMonsterHand && optimal === "ALL_IN"
+              ? "You are well ahead of Villain's range — not only is calling profitable, jamming for value captures even more EV."
+              : "You have enough equity to continue profitably."
             : "You are getting worse odds than your hand's equity, which makes calling unprofitable unless you have strong implied odds."
         }`,
       });
@@ -497,43 +572,60 @@ function buildPostflopCoaching(
           handEqPct >= 65
             ? `With ~${handEqPct}% equity against Villain's range, you have a strong value hand that wants to build the pot.`
             : handEqPct >= 40
-            ? `With ~${handEqPct}% equity, you hold a medium-strength hand or solid draw — mixing checks and selective bets keeps your range protected.`
+            ? `With ~${handEqPct}% equity, you hold a medium-strength hand${
+                isRiver ? " (bluff-catcher)" : " or solid draw"
+              } — mixing checks and selective bets keeps your range protected.`
             : `With ~${handEqPct}% equity, your hand is behind most of Villain's continuing range, so you either check/fold or use it selectively as a bluff with good blockers.`,
       });
     }
   }
 
-  // 2. Board texture & range advantage
-  const eqAdv = gtoResult.equityAdvantage ?? "Equal";
-  const nutAdv = gtoResult.nutAdvantage ?? "Equal";
-  whyBullets.push({
-    title: "Board texture & range advantage",
-    body: `This is ${describeBoardTexturePlain(gtoResult.boardTexture)}. ${
-      eqAdv === "Hero"
-        ? "Your overall range hits this board harder than Villain's, letting you apply pressure."
-        : eqAdv === "Villain"
-        ? "Villain's range connects better with this board overall, so you should play more defensively and check more often."
-        : "Both ranges connect similarly with this board, so hand strength and position drive the decision."
-    }${nutAdv === "Hero" ? " You also hold the nut advantage (more top-end monsters), supporting larger bet sizes." : ""}`,
-  });
-
-  // 3. Blocker / SPR context
-  if (blockerScore !== null && Math.abs(blockerScore) >= 0.03) {
+  // 3. Board texture & range advantage (Flop & Turn ONLY — on the River there are no future cards or protection bets!)
+  if (!isRiver) {
+    const eqAdv = gtoResult.equityAdvantage ?? "Equal";
+    const nutAdv = gtoResult.nutAdvantage ?? "Equal";
     whyBullets.push({
-      title: "Card blockers",
-      body:
-        blockerScore > 0
-          ? `Your cards remove some of Villain's strongest calling hands (+${(blockerScore * 100).toFixed(1)}% blocker score), making bluffs or thin pressure more effective.`
-          : `Your cards unblock Villain's strongest value hands (${(blockerScore * 100).toFixed(1)}% blocker score), so bluffing here gets called too often.`,
+      title: "Board texture & range advantage",
+      body: `This is ${describeBoardTexturePlain(gtoResult.boardTexture)}. ${
+        eqAdv === "Hero"
+          ? "Your overall range hits this board harder than Villain's, letting you apply pressure."
+          : eqAdv === "Villain"
+          ? "Villain's range connects better with this board overall, so you should play more defensively and check more often."
+          : "Both ranges connect similarly with this board, so hand strength and position drive the decision."
+      }${nutAdv === "Hero" ? " You also hold the nut advantage (more top-end monsters), supporting larger bet sizes." : ""}`,
     });
   }
 
+  // 4. Card blockers (framed for value vs bluff so we never tell a Straight to "bluff")
+  if (blockerScore !== null && Math.abs(blockerScore) >= 0.03) {
+    const isValuePlay = isStrongMadeHand || (handEqPct !== null && handEqPct >= 55);
+    if (isValuePlay) {
+      if (blockerScore > 0) {
+        whyBullets.push({
+          title: "Helpful card blockers",
+          body: `Your cards remove some of Villain's strongest nutted holdings (+${(blockerScore * 100).toFixed(1)}% blocker score), making it less likely you're running into a stronger monster when going for maximum value.`,
+        });
+      }
+    } else {
+      whyBullets.push({
+        title: "Card blockers",
+        body:
+          blockerScore > 0
+            ? `Your cards remove some of Villain's strongest calling hands (+${(blockerScore * 100).toFixed(1)}% blocker score), making bluffs or thin pressure more effective.`
+            : `Your cards unblock Villain's strongest value hands (${(blockerScore * 100).toFixed(1)}% blocker score), so bluffing here gets called too often.`,
+      });
+    }
+  }
+
+  // 5. SPR Quick Adjustment (tailored to made hand on river)
   if (gtoResult.spr <= 3.5) {
     quickAdjustments.push({
       title: `Low SPR (${gtoResult.spr.toFixed(1)})`,
-      body: `With very little stack left compared to the pot, strong top pairs and overpairs are generally pot-committed and play for stacks.`,
+      body: isMonsterHand
+        ? `With only ~${gtoResult.spr.toFixed(1)}× pot left behind and a ${madeHandDesc}, committing all-in is clean and maximizes value.`
+        : `With very little stack left compared to the pot, strong top pairs and overpairs are generally pot-committed and play for stacks.`,
     });
-  } else if (gtoResult.spr >= 10) {
+  } else if (gtoResult.spr >= 10 && !isRiver) {
     quickAdjustments.push({
       title: `Deep SPR (${gtoResult.spr.toFixed(1)})`,
       body: `Stacks are still very deep relative to the pot — avoid stacking off lightly with one-pair hands against heavy turn or river raises.`,
