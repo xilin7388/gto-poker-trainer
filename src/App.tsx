@@ -48,6 +48,7 @@ import {
   type TableState,
 } from "./lib/engine";
 import {
+  buildPlainEnglishCoaching,
   evaluateGTOContext,
   gradeHeroAction,
   reconstructPlayerRange,
@@ -588,12 +589,70 @@ function buildPostHandReview(
           )
           .join("\n");
 
-  const worstStep = leakySteps.sort(
+  const worstStep = [...leakySteps].sort(
     (a, b) => b.grade.evLossBB - a.grade.evLossBB
   )[0];
-  const takeawayMd = worstStep
-    ? `- **Priority Focus (${worstStep.stage})**: ${worstStep.grade.explanation}`
-    : "- **GTO Discipline**: Your decisions stayed within solver mixed-strategy frequencies and Nash indifference bounds across all streets.";
+
+  const takeawayLines: string[] = [];
+
+  // 1. Cooler / Bad Beat callout: Hero made a strong GTO decision (especially All-In / late street) but lost at showdown
+  const lastStep = steps[steps.length - 1];
+  const heroWentAllInOrStrongOptimal =
+    !heroWon &&
+    hero &&
+    !hero.folded &&
+    lastStep &&
+    (lastStep.grade.tier === "OPTIMAL" || lastStep.grade.tier === "INACCURACY") &&
+    (lastStep.heroAction.action === "ALL_IN" ||
+      lastStep.heroAction.action === "CALL" ||
+      lastStep.heroAction.action === "BET" ||
+      lastStep.heroAction.action === "RAISE");
+
+  if (heroWentAllInOrStrongOptimal) {
+    const heroEval =
+      state.board.length >= 3 && hero.holeCards.length === 2
+        ? evaluate7Cards(hero.holeCards, state.board)
+        : null;
+    const winningHandName = state.payouts.find((p) => p.handName)?.handName;
+    const heroHandText = heroEval?.rankName ? ` with **${heroEval.rankName}**` : "";
+    const villainHandText = winningHandName
+      ? ` with **${winningHandName}**`
+      : "";
+    const actionVerb =
+      lastStep.heroAction.action === "ALL_IN"
+        ? "going all-in"
+        : lastStep.heroAction.action === "CALL"
+        ? "calling"
+        : lastStep.heroAction.action === "RAISE"
+        ? "raising"
+        : "betting";
+
+    takeawayLines.push(
+      `- **Bad Beat / Cooler (Right Play, Unlucky Result)**: You made the right GTO decision ${actionVerb} on the ${lastStep.stage.toLowerCase()}${heroHandText}, and ${winnerNames || "your opponent"} simply showed up at the very top of their range${villainHandText}. Don't change a winning play because of one bad outcome — over many hands, playing this spot the exact same way makes money against all the worse hands they call with.`
+    );
+  }
+
+  // 2. Plain-English Priority Focus for the biggest leak (no raw solver debug strings!)
+  if (worstStep) {
+    const plain = buildPlainEnglishCoaching(
+      worstStep.publicView,
+      worstStep.heroAction,
+      worstStep.gtoResult,
+      worstStep.grade
+    );
+    const keyReason = plain.whyBullets[0]
+      ? ` **${plain.whyBullets[0].title}:** ${plain.whyBullets[0].body}`
+      : "";
+    takeawayLines.push(
+      `- **Main Thing to Work On (${worstStep.stage})**: ${plain.headline}${keyReason}`
+    );
+  } else if (takeawayLines.length === 0) {
+    takeawayLines.push(
+      "- **Solid Hand**: Every decision you made lined up with strong GTO play across all streets."
+    );
+  }
+
+  const takeawayMd = takeawayLines.join("\n");
 
   return {
     score,
