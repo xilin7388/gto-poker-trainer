@@ -759,6 +759,20 @@ export default function App() {
     }
   }, []);
 
+  // Auto-preload 100-hand Flight Pack & warm offline PWA cache automatically on startup
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    void preloadFlightPack(100).then((res) => {
+      if (!cancelled) {
+        setFlightPack(res.pack);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const prevBoardLenRef = useRef<number>(0);
   const handCountedRef = useRef<number>(0);
 
