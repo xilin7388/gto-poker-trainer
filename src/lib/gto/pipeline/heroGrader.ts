@@ -54,11 +54,17 @@ function resolveMatchedAction(
  * Non-exact Hero bet/raise sizings within ±15% pot of the GTO sizing snap cleanly
  * to the tree sizing with zero sizing penalty.
  */
+export interface GradeHeroOptions {
+  strictness?: "beginner" | "pro";
+}
+
 export function gradeHeroAction(
   view: PublicGameView,
   heroAction: PlayerActionInput,
-  gtoResult?: GTODecisionResult
+  gtoResult?: GTODecisionResult,
+  options?: GradeHeroOptions
 ): HeroActionGrade {
+  const isBeginner = options?.strictness === "beginner";
   const gto = gtoResult ?? evaluateGTOContext(view);
   const bb = Math.max(view.bigBlind, 1);
   const potChips = Math.max(view.pot, bb * 1.5);
@@ -142,7 +148,8 @@ export function gradeHeroAction(
     heroEV = bestEV - Math.max(0.25, potBB * 0.08 * (1 - actionFrequency));
   }
 
-  // Sizing snapping (±15% pot tolerance)
+  // Sizing snapping (±25% pot in Beginner mode, ±15% pot in Pro mode)
+  const sizingTolerance = isBeginner ? 0.25 : 0.15;
   let sizingPenaltyBB = 0;
   let sizingSnappedNote = "";
   const isAllInSizingCheck =
@@ -166,15 +173,15 @@ export function gradeHeroAction(
       const gtoSizingChips = Math.round(gto.recommendedSizingBB * bb);
       const diffPctPot = Math.abs(effectiveAmount - gtoSizingChips) / potChips;
 
-      if (diffPctPot <= 0.15) {
-        // Snaps cleanly within ±15% pot -> zero penalty
+      if (diffPctPot <= sizingTolerance) {
+        // Snaps cleanly within tolerance -> zero penalty
         sizingPenaltyBB = 0;
         if (diffPctPot > 0.02) {
-          sizingSnappedNote = ` Sizing snapped within ±15% pot of GTO ${gto.recommendedSizingBB.toFixed(1)}bb.`;
+          sizingSnappedNote = ` Sizing snapped within ±${Math.round(sizingTolerance * 100)}% pot of GTO ${gto.recommendedSizingBB.toFixed(1)}bb.`;
         }
       } else {
         // Mild proportional EV penalty for sizing far off-tree
-        const excess = diffPctPot - 0.15;
+        const excess = diffPctPot - sizingTolerance;
         sizingPenaltyBB = Math.min(potBB * 0.12, potBB * excess * 0.15);
         sizingSnappedNote = ` Sizing deviated by ${(diffPctPot * 100).toFixed(0)}% pot from GTO ${gto.recommendedSizingBB.toFixed(1)}bb.`;
       }
@@ -184,24 +191,36 @@ export function gradeHeroAction(
   const evLossBB = Number(Math.max(0, bestEV - heroEV + sizingPenaltyBB).toFixed(3));
   const evLossPctPot = Number(((evLossBB / potBB) * 100).toFixed(2));
 
-  // GTO Wizard 4-tier classification (BLUNDER evaluated first; off-tree sizing penalties never masked as OPTIMAL)
+  // Grade classification: Beginner (5% Mistake / 10% Blunder) vs Pro (GTO Wizard 2.5% / 7.5%)
   let tier: GTOGradeTier;
-  if (evLossPctPot >= 7.5 || evLossBB >= 2.0) {
-    tier = "BLUNDER";
-  } else if (sizingPenaltyBB > 0) {
-    if (evLossPctPot >= 2.5) {
+  if (isBeginner) {
+    if (evLossPctPot >= 10.0 || (evLossBB >= 4.0 && evLossPctPot >= 5.0)) {
+      tier = "BLUNDER";
+    } else if (evLossPctPot >= 5.0) {
       tier = "MISTAKE";
-    } else if (evLossPctPot >= 1.0) {
-      tier = "INACCURACY";
+    } else if (sizingPenaltyBB > 0 && evLossPctPot >= 3.5) {
+      tier = "MISTAKE";
     } else {
       tier = "OPTIMAL";
     }
-  } else if (actionFrequency >= 0.10 || evLossPctPot < 1.0) {
-    tier = "OPTIMAL";
-  } else if (actionFrequency >= 0.035 || evLossPctPot < 2.5) {
-    tier = "INACCURACY";
   } else {
-    tier = "MISTAKE";
+    if (evLossPctPot >= 7.5 || evLossBB >= 2.0) {
+      tier = "BLUNDER";
+    } else if (sizingPenaltyBB > 0) {
+      if (evLossPctPot >= 2.5) {
+        tier = "MISTAKE";
+      } else if (evLossPctPot >= 1.0) {
+        tier = "INACCURACY";
+      } else {
+        tier = "OPTIMAL";
+      }
+    } else if (actionFrequency >= 0.10 || evLossPctPot < 1.0) {
+      tier = "OPTIMAL";
+    } else if (actionFrequency >= 0.035 || evLossPctPot < 2.5) {
+      tier = "INACCURACY";
+    } else {
+      tier = "MISTAKE";
+    }
   }
 
   const tierSummary =

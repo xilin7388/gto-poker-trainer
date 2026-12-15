@@ -518,9 +518,13 @@ function buildPostHandReview(
   const totalEvLossBB = Number(
     steps.reduce((sum, s) => sum + s.grade.evLossBB, 0).toFixed(2)
   );
+  const avgEvLossPctPot =
+    steps.length > 0
+      ? steps.reduce((sum, s) => sum + s.grade.evLossPctPot, 0) / steps.length
+      : 0;
   const score = Math.max(
     0,
-    Math.min(100, Math.round(100 - totalEvLossBB * 10))
+    Math.min(100, Math.round(100 - avgEvLossPctPot * 3.5))
   );
   const letterGrade =
     score >= 95
@@ -538,6 +542,13 @@ function buildPostHandReview(
     hero && hero.holeCards.length === 2
       ? hero.holeCards.map(formatCardEmoji).join(" ")
       : "Unknown";
+  const heroEvalName =
+    hero && hero.holeCards.length === 2 && state.board.length >= 3
+      ? evaluate7Cards(hero.holeCards, state.board).rankName
+      : null;
+  const heroHandDisplay = heroEvalName
+    ? `${heroCardsStr} (**${heroEvalName}**)`
+    : heroCardsStr;
   const boardStr =
     state.board.length > 0
       ? state.board.map(formatCardEmoji).join(" ")
@@ -553,7 +564,7 @@ function buildPostHandReview(
 
   const recapMd = [
     `- **Hand #${state.handNumber}** (${state.config.mode === "6max" ? "6-Max Ring" : "1v1 Heads-Up"} · ${hero?.position ?? "Hero"})`,
-    `- **Your Hand**: ${heroCardsStr} | **Board**: ${boardStr}`,
+    `- **Your Hand**: ${heroHandDisplay} | **Board**: ${boardStr}`,
     `- **Outcome**: ${heroWon ? `Won $${heroPayout}` : `Winner: ${winnerNames || "Opponent"}`} · Final Stage: \`${state.stage}\` · Total EV Loss: \`-${totalEvLossBB.toFixed(2)} bb\``,
   ].join("\n");
 
@@ -675,6 +686,7 @@ export default function App() {
   const [stackDepthBB, setStackDepthBB] = useState<StackDepthBB>(100);
   const [botProfile, setBotProfile] = useState<BotProfile>("GTO");
   const [auditGateEnabled, setAuditGateEnabled] = useState<boolean>(true);
+  const [gradingMode, setGradingMode] = useState<"beginner" | "pro">("beginner");
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [showHowToPlay, setShowHowToPlay] = useState<boolean>(false);
@@ -962,7 +974,9 @@ export default function App() {
       const gtoResult = evaluateGTOContext(view, {
         seed: snapshot.handNumber * 4999 + snapshot.actionHistory.length * 31,
       });
-      const grade = gradeHeroAction(view, heroInput, gtoResult);
+      const grade = gradeHeroAction(view, heroInput, gtoResult, {
+        strictness: gradingMode,
+      });
       const rngRoll = Math.floor(Math.random() * 100);
       const isOffFreqLowLoss =
         (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
@@ -1032,6 +1046,7 @@ export default function App() {
       heroPlayer,
       tableState,
       auditGateEnabled,
+      gradingMode,
       legalActions,
       clampedBetTo,
       playActionSound,
@@ -1557,6 +1572,37 @@ export default function App() {
               </span>
             </div>
 
+            {/* Grading Strictness Toggle (Beginner 5% default vs Pro 2.5%) */}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-800/80">
+              <span className="text-[11px] text-slate-400 font-semibold">
+                Grading Mode
+              </span>
+              <div className="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setGradingMode("beginner")}
+                  className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                    gradingMode === "beginner"
+                      ? "bg-emerald-600 text-white"
+                      : "text-slate-400"
+                  }`}
+                >
+                  Beginner (5%)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGradingMode("pro")}
+                  className={`px-2 py-0.5 rounded-md cursor-pointer ${
+                    gradingMode === "pro"
+                      ? "bg-indigo-600 text-white"
+                      : "text-slate-400"
+                  }`}
+                >
+                  Pro (2.5%)
+                </button>
+              </div>
+            </div>
+
             {mode === "1v1" && (
               <select
                 value={botProfile}
@@ -1693,6 +1739,35 @@ export default function App() {
               <ShieldCheck className="w-3.5 h-3.5" />
               Audit {auditGateEnabled ? "ON" : "OFF"}
             </button>
+
+            {/* Beginner / Pro Strictness Toggle */}
+            <div
+              className="inline-flex rounded-lg bg-slate-900 p-0.5 border border-slate-800 text-xs font-semibold"
+              title="Beginner: 5% pot threshold & ±25% sizing tolerance. Pro: strict 2.5% GTO Wizard threshold & RNG roll."
+            >
+              <button
+                type="button"
+                onClick={() => setGradingMode("beginner")}
+                className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                  gradingMode === "beginner"
+                    ? "bg-emerald-600 text-white shadow"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Beginner
+              </button>
+              <button
+                type="button"
+                onClick={() => setGradingMode("pro")}
+                className={`px-2 py-1 rounded-md transition-colors cursor-pointer ${
+                  gradingMode === "pro"
+                    ? "bg-indigo-600 text-white shadow"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Pro
+              </button>
+            </div>
 
             {/* Offline Flight Mode Preload */}
             <button
@@ -2503,6 +2578,7 @@ export default function App() {
           gtoResult={pendingAudit.gtoResult}
           grade={pendingAudit.grade}
           rngRoll={pendingAudit.rngRoll}
+          gradingMode={gradingMode}
           onContinue={handleConfirmAudit}
           onUndo={handleUndoAudit}
         />

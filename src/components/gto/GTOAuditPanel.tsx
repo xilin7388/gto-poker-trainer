@@ -143,6 +143,19 @@ export function derivePreflopMatrixForView(view: PublicGameView): {
   const potSizeBB =
     Number.isFinite(rawPotBB) && rawPotBB > 0 ? Math.max(1.5, rawPotBB) : 1.5;
 
+  const scenarioPlain: Record<PreflopScenario, string> = {
+    RFI: "Open-Raise",
+    FACING_RFI: "vs Open-Raise",
+    FACING_LIMP: "vs Limp",
+    FACING_ISO: "vs Iso-Raise",
+    FACING_3BET: "vs 3-Bet",
+    FACING_4BET: "vs 4-Bet",
+    FACING_5BET_JAM: "vs 5-Bet All-In",
+    PUSH_FOLD_OPEN: "Push / Fold",
+    PUSH_FOLD_CALL: "vs All-In Shove",
+  };
+  const modeLabel = view.mode === "1v1" ? "1v1 HU" : "6-Max";
+
   try {
     const matrix = getPreflopRangeMatrix({
       mode: view.mode,
@@ -154,10 +167,10 @@ export function derivePreflopMatrixForView(view: PublicGameView): {
       facingBetBB,
       potSizeBB,
     });
-    const vsPart = villainPos ? ` vs ${villainPos}` : "";
+    const vsPart = villainPos ? ` (${villainPos})` : "";
     return {
       matrix,
-      spotLabel: `${view.mode.toUpperCase()} ${heroPos} ${scenario}${vsPart} (${effStackBB}bb)${limps.length > 0 && scenario === "FACING_LIMP" ? " · Limped" : ""}`,
+      spotLabel: `${modeLabel} · ${heroPos} ${scenarioPlain[scenario]}${vsPart} · ${effStackBB}bb`,
     };
   } catch {
     const fallbackPos: Position = view.mode === "1v1" ? "BTN_SB" : "BTN";
@@ -169,7 +182,7 @@ export function derivePreflopMatrixForView(view: PublicGameView): {
     });
     return {
       matrix,
-      spotLabel: `${view.mode.toUpperCase()} ${fallbackPos} RFI (${effStackBB}bb)`,
+      spotLabel: `${modeLabel} · ${fallbackPos} Open-Raise · ${effStackBB}bb`,
     };
   }
 }
@@ -180,6 +193,7 @@ export interface GTOAuditPanelProps {
   gtoResult: GTODecisionResult;
   grade: HeroActionGrade;
   rngRoll: number;
+  gradingMode?: "beginner" | "pro";
   onContinue: () => void;
   onUndo: () => void;
 }
@@ -237,6 +251,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
   gtoResult,
   grade,
   rngRoll,
+  gradingMode = "beginner",
   onContinue,
   onUndo,
 }) => {
@@ -251,7 +266,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
         badge: "bg-sky-500/20 text-sky-300 border-sky-500/50",
         border: "border-sky-500/40",
         icon: <AlertTriangle className="w-4 h-4 text-sky-400" />,
-        label: "CLOSE (OFF-FREQ)",
+        label: "CLOSE (ALT LINE)",
       }
     : TIER_STYLES[grade.tier];
 
@@ -266,6 +281,18 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
     () => derivePreflopMatrixForView(view),
     [view]
   );
+
+  const plainStreetLabel = useMemo(() => {
+    const hero = view.players.find((p) => p.id === view.viewerPlayerId);
+    const pos = hero?.position ?? view.viewerPosition ?? "Hero";
+    const modeLabel = view.mode === "1v1" ? "1v1 HU" : "6-Max";
+    if (gtoResult.street === "PREFLOP") {
+      return spotLabel;
+    }
+    const streetTitle =
+      gtoResult.street.charAt(0) + gtoResult.street.slice(1).toLowerCase();
+    return `${modeLabel} · ${streetTitle} · ${pos}`;
+  }, [view, gtoResult.street, spotLabel]);
 
   const blockerScore = useMemo(() => {
     if (view.board.length < 3 || !view.viewerHoleCards || view.viewerHoleCards.length !== 2) {
@@ -353,9 +380,11 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
             >
               EV Loss: -{grade.evLossBB.toFixed(2)} bb (-{grade.evLossPctPot.toFixed(1)}% pot)
             </span>
-            <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">
-              RNG: {rngRoll}
-            </span>
+            {gradingMode === "pro" && (
+              <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-slate-300">
+                RNG: {rngRoll}
+              </span>
+            )}
           </div>
         </div>
 
@@ -471,7 +500,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
                     Solver Rationale &amp; Plain-English Breakdown
                   </div>
                   <span className="text-[10px] font-mono text-slate-400">
-                    {gtoResult.spotId}
+                    {plainStreetLabel}
                   </span>
                 </div>
 
