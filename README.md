@@ -40,7 +40,7 @@ An **offline-ready, 100% client-side No-Limit Texas Hold'em GTO Poker Trainer** 
   - Evaluates Hero's exact made hand (e.g., *Straight, Queen-High*), translates solver output into plain English, includes a collapsible **`Explain Terms`** live-math glossary, and calls out **Bad Beats / Coolers** in Post-Hand Review so learners separate decision quality from short-term variance.
   - Synthesized Web Audio feedback cues (Optimal chime, Mistake drop, Blunder tone, check knocks, clay chip cascades) with iOS Safari/Chrome playback unlock.
 - **Offline / Mobile PWA (`vite.config.ts`, `src/lib/offlineManager.ts`)**
-  - Auto-generated Service Worker precaches 100% of app assets and automatically preloads a 100-hand Flight Pack on startup for full Airplane-Mode play on iOS/Android Home Screen.
+  - Auto-generated Service Worker precaches 100% of app assets and automatically preloads a 200-hand Flight Pack on startup for full Airplane-Mode play on iOS/Android Home Screen.
 
 ---
 

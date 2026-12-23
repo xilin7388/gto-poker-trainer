@@ -65,6 +65,8 @@ import {
   unlockAudioContext,
 } from "./lib/soundEffects";
 import {
+  FLIGHT_PACK_TARGET_HANDS,
+  consumeNextFlightSeed,
   loadFlightPack,
   loadOfflineSession,
   preloadFlightPack,
@@ -133,7 +135,10 @@ function formatCardEmoji(c: Card): string {
 }
 
 function cloneTableState(state: TableState): TableState {
-  return structuredClone(state);
+  if (typeof structuredClone === "function") {
+    return structuredClone(state);
+  }
+  return JSON.parse(JSON.stringify(state)) as TableState;
 }
 
 // 3D Poker Chip Components (preserved tactile casino aesthetic)
@@ -679,33 +684,55 @@ function buildPostHandReview(
 // Main App Component
 // ============================================================================
 
-export default function App() {
-  // Mode, stack depth, bot profile, UI preferences
-  const [mode, setMode] = useState<GameMode>("6max");
-  const [stackDepthBB, setStackDepthBB] = useState<StackDepthBB>(100);
-  const [botProfile, setBotProfile] = useState<BotProfile>("GTO");
-  const [auditGateEnabled, setAuditGateEnabled] = useState<boolean>(true);
-  const [gradingMode, setGradingMode] = useState<"beginner" | "pro">("beginner");
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [zoomPct, setZoomPct] = useState<number>(100);
-  const [showHowToPlay, setShowHowToPlay] = useState<boolean>(false);
-  const [showLiveGtoModal, setShowLiveGtoModal] = useState<boolean>(false);
+interface InitialBootstrap {
+  mode: GameMode;
+  stackDepthBB: StackDepthBB;
+  botProfile: BotProfile;
+  gradingMode: "beginner" | "pro";
+  auditGateEnabled: boolean;
+  soundEnabled: boolean;
+  tableState: TableState;
+  sessionStats: {
+    handsCompleted: number;
+    heroWins: number;
+    cumulativeEvLossBB: number;
+  };
+  flightPack: FlightPackState | null;
+  handCountedInit: number;
+}
 
-  // Unified Poker Engine State
-  const [tableState, setTableState] = useState<TableState>(() =>
-    createFreshTable("6max", 100)
-  );
-  const [betSliderValue, setBetSliderValue] = useState<number>(5);
+function createInitialBootstrap(): InitialBootstrap {
+  const saved = loadOfflineSession();
+  const initialPack = loadFlightPack(FLIGHT_PACK_TARGET_HANDS);
+  let mode: GameMode = saved?.mode ?? "6max";
+  let stackDepthBB: StackDepthBB = saved?.stackDepthBB ?? 100;
+  let tableState: TableState;
+  let flightPack = initialPack;
+  let handCountedInit = 0;
 
-  // Audit Gate, Decision History (for Post-Hand Review & Time-Travel Redo), Logs, Animations
-  const [pendingAudit, setPendingAudit] = useState<PendingAudit | null>(null);
-  const [decisionSteps, setDecisionSteps] = useState<DecisionStepRecord[]>([]);
-  const [replayStepIdx, setReplayStepIdx] = useState<number>(0);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [flyingChips, setFlyingChips] = useState<FlyingChip[]>([]);
-  const [sessionStats, setSessionStats] = useState(() => {
-    const saved = loadOfflineSession();
-    return saved
+  if (saved?.tableState) {
+    tableState = saved.tableState;
+    mode = saved.tableState.config.mode;
+    const derivedBB = Math.round(saved.tableState.config.startingStack / BIG_BLIND);
+    if (derivedBB === 20 || derivedBB === 40 || derivedBB === 100) {
+      stackDepthBB = derivedBB;
+    }
+    handCountedInit = saved.tableState.handOver ? saved.tableState.handNumber : 0;
+  } else {
+    const { seed, updatedPack } = consumeNextFlightSeed(initialPack);
+    flightPack = updatedPack;
+    tableState = createFreshTable(mode, stackDepthBB, seed);
+  }
+
+  return {
+    mode,
+    stackDepthBB,
+    botProfile: saved?.botProfile ?? "GTO",
+    gradingMode: saved?.gradingMode ?? "beginner",
+    auditGateEnabled: saved?.auditGateEnabled ?? true,
+    soundEnabled: saved?.soundEnabled ?? true,
+    tableState,
+    sessionStats: saved
       ? {
           handsCompleted: saved.handsCompleted,
           heroWins: saved.heroWins,
@@ -715,14 +742,51 @@ export default function App() {
           handsCompleted: 0,
           heroWins: 0,
           cumulativeEvLossBB: 0,
-        };
-  });
-  const [flightPack, setFlightPack] = useState<FlightPackState | null>(() =>
-    loadFlightPack()
-  );
+        },
+    flightPack,
+    handCountedInit,
+  };
+}
+
+export default function App() {
+  const bootstrapRef = useRef<InitialBootstrap | null>(null);
+  if (!bootstrapRef.current) {
+    bootstrapRef.current = createInitialBootstrap();
+  }
+  const boot = bootstrapRef.current;
+
+  // Mode, stack depth, bot profile, UI preferences
+  const [mode, setMode] = useState<GameMode>(boot.mode);
+  const [stackDepthBB, setStackDepthBB] = useState<StackDepthBB>(boot.stackDepthBB);
+  const [botProfile, setBotProfile] = useState<BotProfile>(boot.botProfile);
+  const [auditGateEnabled, setAuditGateEnabled] = useState<boolean>(boot.auditGateEnabled);
+  const [gradingMode, setGradingMode] = useState<"beginner" | "pro">(boot.gradingMode);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(boot.soundEnabled);
+  const [zoomPct, setZoomPct] = useState<number>(100);
+  const [showHowToPlay, setShowHowToPlay] = useState<boolean>(false);
+  const [showLiveGtoModal, setShowLiveGtoModal] = useState<boolean>(false);
+
+  // Unified Poker Engine State
+  const [tableState, setTableState] = useState<TableState>(boot.tableState);
+  const [betSliderValue, setBetSliderValue] = useState<number>(5);
+
+  // Audit Gate, Decision History (for Post-Hand Review & Time-Travel Redo), Logs, Animations
+  const [pendingAudit, setPendingAudit] = useState<PendingAudit | null>(null);
+  const [decisionSteps, setDecisionSteps] = useState<DecisionStepRecord[]>([]);
+  const [replayStepIdx, setReplayStepIdx] = useState<number>(0);
+  const [logs, setLogs] = useState<LogEntry[]>([]);
+  const [flyingChips, setFlyingChips] = useState<FlyingChip[]>([]);
+  const [sessionStats, setSessionStats] = useState(boot.sessionStats);
+  const [flightPack, setFlightPack] = useState<FlightPackState | null>(boot.flightPack);
+  const flightPackRef = useRef<FlightPackState | null>(boot.flightPack);
+  const [offlineStatus, setOfflineStatus] = useState<"loading" | "ready" | "warning">("loading");
   const [isOffline, setIsOffline] = useState<boolean>(() =>
     typeof navigator !== "undefined" ? !navigator.onLine : false
   );
+
+  useEffect(() => {
+    flightPackRef.current = flightPack;
+  }, [flightPack]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -740,29 +804,58 @@ export default function App() {
     saveOfflineSession({
       mode,
       stackDepthBB,
+      botProfile,
+      gradingMode,
+      auditGateEnabled,
+      soundEnabled,
       handNumber: tableState.handNumber,
       handsCompleted: sessionStats.handsCompleted,
       heroWins: sessionStats.heroWins,
       cumulativeEvLossBB: sessionStats.cumulativeEvLossBB,
+      tableState,
     });
-  }, [mode, stackDepthBB, tableState.handNumber, sessionStats]);
+  }, [
+    mode,
+    stackDepthBB,
+    botProfile,
+    gradingMode,
+    auditGateEnabled,
+    soundEnabled,
+    tableState,
+    sessionStats,
+  ]);
 
-  // Auto-preload 100-hand Flight Pack & warm offline PWA cache automatically on startup
+  // Auto-preload 200-hand Flight Pack & warm offline PWA cache automatically on startup
   useEffect(() => {
     if (typeof window === "undefined") return;
     let cancelled = false;
-    void preloadFlightPack(100).then((res) => {
-      if (!cancelled) {
-        setFlightPack(res.pack);
-      }
+    void preloadFlightPack(FLIGHT_PACK_TARGET_HANDS).then((res) => {
+      if (cancelled) return;
+      const latestCursor = Math.max(
+        res.pack.nextSeedIndex,
+        flightPackRef.current?.nextSeedIndex ?? 0
+      );
+      const mergedPack =
+        latestCursor !== res.pack.nextSeedIndex
+          ? { ...res.pack, nextSeedIndex: latestCursor }
+          : res.pack;
+      flightPackRef.current = mergedPack;
+      setFlightPack(mergedPack);
+
+      const runningOfflineWithPack =
+        typeof navigator !== "undefined" &&
+        !navigator.onLine &&
+        mergedPack.seeds.length >= FLIGHT_PACK_TARGET_HANDS &&
+        res.storageAvailable;
+      setOfflineStatus(res.ok || runningOfflineWithPack ? "ready" : "warning");
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const prevBoardLenRef = useRef<number>(0);
-  const handCountedRef = useRef<number>(0);
+  const prevBoardLenRef = useRef<number>(boot.tableState.board.length);
+  const handCountedRef = useRef<number>(boot.handCountedInit);
 
   // Public view from Hero's perspective (strictly information-set isolated!)
   const heroPublicView = useMemo(
@@ -1143,6 +1236,12 @@ export default function App() {
 
   // Deal Next Hand (rotates dealer button, auto-tops up busted stacks to startingStack)
   const handleDealNextHand = useCallback(() => {
+    if (!tableState.handOver) return;
+    const { seed: nextSeed, updatedPack } = consumeNextFlightSeed(
+      flightPackRef.current
+    );
+    flightPackRef.current = updatedPack;
+    setFlightPack(updatedPack);
     setPendingAudit(null);
     setDecisionSteps([]);
     setTableState((current) => {
@@ -1155,10 +1254,6 @@ export default function App() {
           stack: p.stack < BIG_BLIND ? targetStack : p.stack,
         })),
       };
-      const nextSeed =
-        flightPack && flightPack.seeds.length > 0
-          ? flightPack.seeds[current.handNumber % flightPack.seeds.length]
-          : Date.now() % 1000000;
       return startNewHand(toppedUp, nextSeed);
     });
     appendLog({
@@ -1167,18 +1262,23 @@ export default function App() {
       text: `Dealt Hand #${tableState.handNumber + 1}.`,
       tone: "info",
     });
-  }, [stackDepthBB, tableState.handNumber, flightPack, appendLog]);
+  }, [stackDepthBB, tableState.handOver, tableState.handNumber, appendLog]);
 
   // Switch Mode (6max <-> 1v1) or Stack Depth (20BB / 40BB / 100BB)
   const handleResetSession = useCallback(
     (nextMode: GameMode, nextStackBB: StackDepthBB) => {
+      const { seed: nextSeed, updatedPack } = consumeNextFlightSeed(
+        flightPackRef.current
+      );
+      flightPackRef.current = updatedPack;
+      setFlightPack(updatedPack);
       setMode(nextMode);
       setStackDepthBB(nextStackBB);
       setPendingAudit(null);
       setDecisionSteps([]);
       setLogs([]);
       handCountedRef.current = 0;
-      const fresh = createFreshTable(nextMode, nextStackBB);
+      const fresh = createFreshTable(nextMode, nextStackBB, nextSeed);
       setTableState(fresh);
     },
     []
@@ -1187,6 +1287,11 @@ export default function App() {
   // Manual Top-Up all stacks to selected StackDepthBB
   const handleTopUp = useCallback(() => {
     const targetStack = stackDepthBB * BIG_BLIND;
+    const { seed: nextSeed, updatedPack } = consumeNextFlightSeed(
+      flightPackRef.current
+    );
+    flightPackRef.current = updatedPack;
+    setFlightPack(updatedPack);
     setPendingAudit(null);
     setDecisionSteps([]);
     setTableState((current) => {
@@ -1198,7 +1303,7 @@ export default function App() {
           stack: targetStack,
         })),
       };
-      return startNewHand(refilled, Date.now() % 1000000);
+      return startNewHand(refilled, nextSeed);
     });
     appendLog({
       street: "PREFLOP",
@@ -1594,6 +1699,41 @@ export default function App() {
                 ))}
               </select>
             )}
+
+            {/* Compact Offline Readiness Status */}
+            {offlineStatus === "ready" ? (
+              <div
+                data-testid="offline-readiness-banner"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-medium text-emerald-300"
+              >
+                <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Offline Ready · {flightPack?.totalHands ?? FLIGHT_PACK_TARGET_HANDS} hands preloaded (
+                  {flightPack && flightPack.nextSeedIndex > flightPack.totalHands
+                    ? `${flightPack.nextSeedIndex} played · overflow`
+                    : `${flightPack?.nextSeedIndex ?? 0}/${flightPack?.totalHands ?? FLIGHT_PACK_TARGET_HANDS} played`}
+                  )
+                </span>
+              </div>
+            ) : offlineStatus === "loading" ? (
+              <div
+                data-testid="offline-readiness-banner"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-sky-500/10 border border-sky-500/30 text-[11px] font-medium text-sky-300"
+              >
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span>Preloading {FLIGHT_PACK_TARGET_HANDS} hands for Airplane Mode…</span>
+              </div>
+            ) : (
+              <div
+                data-testid="offline-readiness-banner"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] font-medium text-amber-300"
+              >
+                <WifiOff className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Offline cache unavailable — open in normal Safari tab &amp; reload before flight
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -1615,7 +1755,14 @@ export default function App() {
               </div>
               <div className="text-[11px] text-slate-400 font-mono">
                 Hand #{tableState.handNumber} · {sessionStats.handsCompleted} played ·{" "}
-                {sessionStats.heroWins} won · EV Loss: -{sessionStats.cumulativeEvLossBB.toFixed(2)}bb
+                {sessionStats.heroWins} won · EV Loss: -{sessionStats.cumulativeEvLossBB.toFixed(2)}bb ·{" "}
+                {isOffline
+                  ? "Offline"
+                  : offlineStatus === "ready"
+                  ? `${flightPack?.totalHands ?? FLIGHT_PACK_TARGET_HANDS}h Offline Ready`
+                  : offlineStatus === "warning"
+                  ? "Offline Cache Incomplete"
+                  : `Preloading ${FLIGHT_PACK_TARGET_HANDS}h…`}
               </div>
             </div>
           </div>
@@ -2611,11 +2758,19 @@ export default function App() {
               </p>
               <p>
                 <strong>GTO Audit Gate &amp; Replayer:</strong> Every Hero action is graded
-                against GTO Wizard&apos;s 4-tier framework (<code className="text-emerald-300">OPTIMAL</code>,{" "}
-                <code className="text-sky-300">INACCURACY</code>,{" "}
+                with a clean 3-tier framework (<code className="text-emerald-300">OPTIMAL</code>,{" "}
                 <code className="text-amber-300">MISTAKE</code>,{" "}
-                <code className="text-rose-300">BLUNDER</code>). Undo any move immediately
-                or use <strong>Redo from Step</strong> after the hand to replay exact spots.
+                <code className="text-rose-300">BLUNDER</code>) defaulting to{" "}
+                <strong>Beginner Mode (5% pot tolerance)</strong> with an optional{" "}
+                <strong>Pro Mode (2.5%)</strong> toggle in Settings. Undo any move
+                immediately or use <strong>Redo from Step</strong> after the hand to
+                replay exact spots.
+              </p>
+              <p>
+                <strong>Offline Airplane Mode:</strong> The app automatically preloads{" "}
+                <strong>200 unique hands</strong> and caches all assets on startup so you
+                can play seamlessly without internet — your progress and current hand
+                auto-save on your device.
               </p>
               <div className="pt-2 flex justify-end">
                 <button

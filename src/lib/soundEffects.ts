@@ -46,7 +46,7 @@ export function unlockAudioContext(): void {
   if (!ctx) return;
   configurePlaybackAudioSession();
 
-  if (ctx.state === "suspended") {
+  if (ctx.state !== "running" && ctx.state !== "closed") {
     void ctx.resume().catch(() => {});
   }
 
@@ -65,8 +65,8 @@ export function unlockAudioContext(): void {
 }
 
 /**
- * Attaches global first-touch/click listeners so iOS WebKit unlocks Web Audio
- * on the user's very first tap anywhere in the app.
+ * Attaches global first-touch/click and visibilitychange listeners so iOS WebKit
+ * unlocks Web Audio on first tap and recovers after lock-screen / app-switch interruptions.
  */
 export function installAudioUnlockListeners(): void {
   if (typeof window === "undefined") return;
@@ -76,21 +76,28 @@ export function installAudioUnlockListeners(): void {
   window.addEventListener("touchstart", unlock, { passive: true });
   window.addEventListener("pointerdown", unlock, { passive: true });
   window.addEventListener("click", unlock, { passive: true });
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        unlockAudioContext();
+      }
+    });
+  }
 }
 
-// Resume AudioContext on user action to satisfy browser auto-play policies
+// Resume AudioContext on user action to satisfy browser auto-play & iOS interruption policies
 async function ensureAudioContextActive(ctx: AudioContext): Promise<boolean> {
   configurePlaybackAudioSession();
-  if (ctx.state === "suspended") {
+  if (ctx.state !== "running" && ctx.state !== "closed") {
     try {
       await ctx.resume();
-      return true;
+      return (ctx.state as string) === "running";
     } catch (e) {
       console.warn("AudioContext resolution failed:", e);
       return false;
     }
   }
-  return true;
+  return ctx.state === "running";
 }
 
 /**
