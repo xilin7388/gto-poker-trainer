@@ -56,7 +56,7 @@ import {
   sampleBotAction,
 } from "./lib/gto/pipeline";
 import { toCanonicalHand } from "./lib/gto/preflop";
-import { calcBlockerScore } from "./lib/gto/postflop";
+import { calcBlockerScore, projectRangeToMatrix13x13 } from "./lib/gto/postflop";
 import { evaluate7Cards } from "./lib/pokerEvaluator";
 import {
   playCardFlipSound,
@@ -79,6 +79,7 @@ import MarkdownRenderer from "./components/MarkdownRenderer";
 import {
   MacroStatsPanel,
   RangeMatrix13x13,
+  type PostflopRangeContext,
 } from "./components/gto/RangeMatrix13x13";
 import {
   GTOAuditPanel,
@@ -1480,24 +1481,51 @@ export default function App() {
             ])
           : null;
       let blockerScore: number | null = null;
+      let postflopContext: PostflopRangeContext | null = null;
       if (
         heroPublicView.board.length >= 3 &&
-        heroPublicView.viewerHoleCards &&
-        heroPublicView.viewerHoleCards.length === 2
+        (gtoResult.street === "FLOP" ||
+          gtoResult.street === "TURN" ||
+          gtoResult.street === "RIVER")
       ) {
+        const heroRange = reconstructPlayerRange(heroPublicView, HERO_ID);
+        const heroProjection = projectRangeToMatrix13x13(heroRange, heroPublicView.board);
         const activeVillain = heroPublicView.players.find(
           (p) => !p.folded && p.id !== HERO_ID
         );
+        let villainProjection = null;
         if (activeVillain) {
           const villainRange = reconstructPlayerRange(heroPublicView, activeVillain.id);
-          blockerScore = calcBlockerScore(
-            [heroPublicView.viewerHoleCards[0], heroPublicView.viewerHoleCards[1]],
-            villainRange,
-            heroPublicView.board
-          );
+          villainProjection = projectRangeToMatrix13x13(villainRange, heroPublicView.board);
+          if (
+            heroPublicView.viewerHoleCards &&
+            heroPublicView.viewerHoleCards.length === 2
+          ) {
+            blockerScore = calcBlockerScore(
+              [heroPublicView.viewerHoleCards[0], heroPublicView.viewerHoleCards[1]],
+              villainRange,
+              heroPublicView.board
+            );
+          }
         }
+        postflopContext = {
+          street: gtoResult.street,
+          heroProjection,
+          villainProjection,
+          villainLabel: activeVillain?.position,
+        };
       }
-      return { gtoResult, matrix, spotLabel, heroCanonical, blockerScore };
+      const bb = Math.max(heroPublicView.bigBlind, 1);
+      const effStackBB = Math.max(1, Math.round(heroPublicView.effectiveStack / bb));
+      return {
+        gtoResult,
+        matrix,
+        spotLabel,
+        heroCanonical,
+        blockerScore,
+        postflopContext,
+        effStackBB,
+      };
     } catch {
       return null;
     }
@@ -3009,10 +3037,15 @@ export default function App() {
                 heroHand={liveGtoAnalysis.heroCanonical}
                 spotLabel={liveGtoAnalysis.spotLabel}
                 sourceTag={liveGtoAnalysis.gtoResult.sourceTag}
+                postflopContext={liveGtoAnalysis.postflopContext}
               />
               <MacroStatsPanel
                 gtoResult={liveGtoAnalysis.gtoResult}
                 blockerScore={liveGtoAnalysis.blockerScore}
+                toCall={heroPublicView.toCall}
+                pot={heroPublicView.pot}
+                effectiveStackBB={liveGtoAnalysis.effStackBB}
+                spotLabel={liveGtoAnalysis.spotLabel}
               />
             </div>
           </div>

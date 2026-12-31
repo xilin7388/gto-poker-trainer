@@ -1,5 +1,5 @@
 import type { CanonicalHand, Card, PreflopFrequencies } from "../../../types";
-import { cardToInt, intToCard } from "../../pokerEvaluator";
+import { cardToInt, evaluateIntCardsFast, intToCard } from "../../pokerEvaluator";
 import { toCanonicalHand, TOTAL_HOLDEM_COMBOS } from "../preflop/canonical";
 
 /**
@@ -202,4 +202,167 @@ export function countLiveCombos(range: Float32Array): number {
     }
   }
   return Math.round(sum * 1e6) / 1e6;
+}
+
+export type PostflopCellCategory =
+  | "MONSTER"
+  | "TOP_PAIR"
+  | "MID_PAIR"
+  | "DRAW"
+  | "AIR";
+
+export interface PostflopCellProjection {
+  hand: CanonicalHand;
+  weightSum: number;
+  unblockedCombos: number;
+  maxCombos: number;
+  presencePct: number; // 0..100 relative to maxCombos (or unblocked)
+  category: PostflopCellCategory;
+  categoryLabel: string;
+}
+
+export interface PostflopMatrixProjection {
+  cells: Record<CanonicalHand, PostflopCellProjection>;
+  totalLiveCombos: number;
+  totalUnblockedDeckCombos: number;
+  rangePctOfDeck: number;
+}
+
+/**
+ * Projects a live 1,326-combo Bayesian postflop range onto the 169-cell 13x13
+ * matrix, computing surviving weighted combos, dead-card removal, and dominant
+ * made/draw board strength category for each canonical hand.
+ */
+export function projectRangeToMatrix13x13(
+  range: Float32Array,
+  board: Card[]
+): PostflopMatrixProjection {
+  const boardIds = board.map((c) => cardToInt(c));
+  const dead = new Uint8Array(52);
+  const suitCounts = [0, 0, 0, 0];
+  let maxBoardRank = 0;
+  for (let i = 0; i < boardIds.length; i++) {
+    const id = boardIds[i];
+    if (id >= 0 && id < 52) {
+      dead[id] = 1;
+      suitCounts[(id / 13) | 0]++;
+      const r = (id % 13) + 2;
+      if (r > maxBoardRank) maxBoardRank = r;
+    }
+  }
+  const isRiver = boardIds.length >= 5;
+  const buf = new Int32Array(2 + boardIds.length);
+  for (let i = 0; i < boardIds.length; i++) buf[2 + i] = boardIds[i];
+
+  interface Bucket {
+    weightSum: number;
+    unblockedCombos: number;
+    maxCombos: number;
+    catWeights: Record<PostflopCellCategory, number>;
+  }
+  const buckets: Record<CanonicalHand, Bucket> = {};
+
+  let totalLiveCombos = 0;
+  let totalUnblockedDeckCombos = 0;
+
+  for (let idx = 0; idx < TOTAL_HOLDEM_COMBOS; idx++) {
+    const hand = COMBO_CANONICAL_HAND[idx];
+    let b = buckets[hand];
+    if (!b) {
+      b = {
+        weightSum: 0,
+        unblockedCombos: 0,
+        maxCombos: 0,
+        catWeights: { MONSTER: 0, TOP_PAIR: 0, MID_PAIR: 0, DRAW: 0, AIR: 0 },
+      };
+      buckets[hand] = b;
+    }
+    b.maxCombos++;
+
+    const c0 = COMBO_CARD1[idx];
+    const c1 = COMBO_CARD2[idx];
+    if (dead[c0] === 1 || dead[c1] === 1) continue;
+
+    totalUnblockedDeckCombos++;
+    b.unblockedCombos++;
+
+    const w = range[idx];
+    if (!(w > 0 && Number.isFinite(w))) continue;
+
+    b.weightSum += w;
+    totalLiveCombos += w;
+
+    if (boardIds.length >= 3) {
+      buf[0] = c0;
+      buf[1] = c1;
+      const score = evaluateIntCardsFast(buf, buf.length);
+      const rankType = score >> 20;
+      const pairRank = rankType === 1 ? (score >> 16) & 0xf : 0;
+      const s0 = (c0 / 13) | 0;
+      const s1 = (c1 / 13) | 0;
+      const hasFlushDraw =
+        !isRiver &&
+        ((s0 === s1 && suitCounts[s0] === 2) ||
+          suitCounts[s0] === 3 ||
+          suitCounts[s1] === 3);
+
+      let cat: PostflopCellCategory;
+      if (rankType >= 2) {
+        cat = "MONSTER";
+      } else if (rankType === 1 && pairRank >= maxBoardRank) {
+        cat = "TOP_PAIR";
+      } else if (rankType === 1) {
+        cat = "MID_PAIR";
+      } else if (hasFlushDraw) {
+        cat = "DRAW";
+      } else {
+        cat = "AIR";
+      }
+      b.catWeights[cat] += w;
+    } else {
+      b.catWeights.AIR += w;
+    }
+  }
+
+  const labelMap: Record<PostflopCellCategory, string> = {
+    MONSTER: "Two Pair / Set / Nutted",
+    TOP_PAIR: "Overpair / Top Pair",
+    MID_PAIR: "Mid / Low Pair",
+    DRAW: "Flush / Straight Draw",
+    AIR: "High Card / Air",
+  };
+
+  const cells: Record<CanonicalHand, PostflopCellProjection> = {};
+  for (const hand of Object.keys(buckets)) {
+    const b = buckets[hand];
+    let bestCat: PostflopCellCategory = "AIR";
+    let bestW = -1;
+    for (const cat of ["MONSTER", "TOP_PAIR", "MID_PAIR", "DRAW", "AIR"] as const) {
+      if (b.catWeights[cat] > bestW) {
+        bestW = b.catWeights[cat];
+        bestCat = cat;
+      }
+    }
+    const presencePct =
+      b.maxCombos > 0 ? Math.min(100, Math.round((b.weightSum / b.maxCombos) * 100)) : 0;
+    cells[hand] = {
+      hand,
+      weightSum: Number(b.weightSum.toFixed(2)),
+      unblockedCombos: b.unblockedCombos,
+      maxCombos: b.maxCombos,
+      presencePct,
+      category: bestCat,
+      categoryLabel: labelMap[bestCat],
+    };
+  }
+
+  return {
+    cells,
+    totalLiveCombos: Number(totalLiveCombos.toFixed(1)),
+    totalUnblockedDeckCombos,
+    rangePctOfDeck:
+      totalUnblockedDeckCombos > 0
+        ? Number(((totalLiveCombos / totalUnblockedDeckCombos) * 100).toFixed(1))
+        : 0,
+  };
 }

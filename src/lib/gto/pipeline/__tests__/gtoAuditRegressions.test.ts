@@ -13,7 +13,11 @@ import {
   gradeHeroAction,
   sampleBotAction,
 } from "../index";
-import { classifyBoardTexture } from "../../postflop";
+import {
+  classifyBoardTexture,
+  createUniformRange,
+  projectRangeToMatrix13x13,
+} from "../../postflop";
 import { lookupPreflopStrategy } from "../../preflop";
 import { isUnopenedPreflopRfi } from "../../../../components/gto/RangeMatrix13x13";
 
@@ -560,4 +564,68 @@ describe("1,000-Hand Headless Fuzz & GTO Invariant Simulation (500 6-Max + 500 1
 
     expect(totalDecisions).toBeGreaterThan(500);
   }, 30000);
+
+  it("Postflop Live 13x13 Projection: removes dead board cards, conserves combos, and omits DRAW on River", () => {
+    const flopBoard: Card[] = [c("AS"), c("KH"), c("7D")];
+    const flopProj = projectRangeToMatrix13x13(createUniformRange(), flopBoard);
+
+    // 49 remaining cards => C(49, 2) = 1,176 unblocked combos
+    expect(flopProj.totalUnblockedDeckCombos).toBe(1176);
+    expect(Math.round(flopProj.totalLiveCombos)).toBe(1176);
+    expect(flopProj.rangePctOfDeck).toBe(100);
+
+    // AA has As on board -> only 3 combos remain (AhAd, AhAc, AdAc), classified as MONSTER (Set of Aces)
+    expect(flopProj.cells["AA"].unblockedCombos).toBe(3);
+    expect(Math.round(flopProj.cells["AA"].weightSum)).toBe(3);
+    expect(flopProj.cells["AA"].category).toBe("MONSTER");
+
+    // AKs has As and Kh on board -> AcKc and AdKd survive (2 combos), classified as MONSTER (Two Pair)
+    expect(flopProj.cells["AKs"].unblockedCombos).toBe(2);
+    expect(flopProj.cells["AKs"].category).toBe("MONSTER");
+
+    // On a 5-card River board, no hand may be categorized as DRAW
+    const riverBoard: Card[] = [c("AS"), c("KH"), c("7D"), c("2C"), c("9S")];
+    const riverProj = projectRangeToMatrix13x13(createUniformRange(), riverBoard);
+    // 47 remaining cards => C(47, 2) = 1,081 unblocked combos
+    expect(riverProj.totalUnblockedDeckCombos).toBe(1081);
+    for (const cell of Object.values(riverProj.cells)) {
+      expect(cell.category).not.toBe("DRAW");
+    }
+  });
+
+  it("Postflop evaluateGTOContext returns finite heroNutShare, villainNutShare, and villainRangeCategories", () => {
+    let state = createTableState({
+      mode: "1v1",
+      smallBlind: 1,
+      bigBlind: 2,
+      startingStack: 200,
+      seed: 4242,
+    });
+    state = startNewHand(state, 4242);
+    // Play preflop to reach Flop (call + check)
+    let safety = 0;
+    while (state.stage === "PREFLOP" && !state.handOver && safety < 10) {
+      safety++;
+      const actor = state.players[state.activePlayerIndex];
+      const view = getPublicGameView(state, actor.id);
+      const action: ActionType = view.toCall > 0 ? "CALL" : "CHECK";
+      state = applyAction(state, { playerId: actor.id, action });
+    }
+    expect(state.stage).toBe("FLOP");
+    const actor = state.players[state.activePlayerIndex];
+    const flopView = getPublicGameView(state, actor.id);
+    const res = evaluateGTOContext(flopView, { seed: 4242, mcSamples: 80 });
+
+    expect(typeof res.heroNutShare).toBe("number");
+    expect(typeof res.villainNutShare).toBe("number");
+    expect(res.heroNutShare).toBeGreaterThanOrEqual(0);
+    expect(res.heroNutShare).toBeLessThanOrEqual(1);
+    expect(res.villainNutShare).toBeGreaterThanOrEqual(0);
+    expect(res.villainNutShare).toBeLessThanOrEqual(1);
+    expect(res.villainRangeCategories).toBeDefined();
+    const vCat = res.villainRangeCategories!;
+    const sum = vCat.overpairs + vCat.topPairs + vCat.midPairs + vCat.draws + vCat.air;
+    expect(sum).toBeGreaterThanOrEqual(99);
+    expect(sum).toBeLessThanOrEqual(101);
+  });
 });

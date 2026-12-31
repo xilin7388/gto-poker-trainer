@@ -60,6 +60,7 @@ export interface RangeAdvantageResult {
   heroNutShare: number;
   villainNutShare: number;
   rangeHandCategories: RangeHandCategories;
+  villainRangeCategories: RangeHandCategories;
 }
 
 const STRAIGHT_WINDOWS: readonly (readonly number[])[] = [
@@ -637,6 +638,7 @@ export function computeRangeAdvantage(
       heroNutShare: 0.1,
       villainNutShare: 0.1,
       rangeHandCategories: { overpairs: 10, topPairs: 25, midPairs: 20, draws: 15, air: 30 },
+      villainRangeCategories: { overpairs: 10, topPairs: 25, midPairs: 20, draws: 15, air: 30 },
     };
   }
 
@@ -754,6 +756,7 @@ export function computeRangeAdvantage(
     heroNutShare: Number(hStats.nutShare.toFixed(4)),
     villainNutShare: Number(vStats.nutShare.toFixed(4)),
     rangeHandCategories: hStats.categories,
+    villainRangeCategories: vStats.categories,
   };
 }
 

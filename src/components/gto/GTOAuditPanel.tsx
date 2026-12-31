@@ -26,12 +26,17 @@ import {
   toCanonicalHand,
   type PreflopScenario,
 } from "../../lib/gto/preflop";
-import { calcBlockerScore } from "../../lib/gto/postflop";
+import { calcBlockerScore, projectRangeToMatrix13x13 } from "../../lib/gto/postflop";
 import {
   buildPlainEnglishCoaching,
   reconstructPlayerRange,
 } from "../../lib/gto/pipeline";
-import { MacroStatsPanel, RangeMatrix13x13, isUnopenedPreflopRfi } from "./RangeMatrix13x13";
+import {
+  MacroStatsPanel,
+  RangeMatrix13x13,
+  isUnopenedPreflopRfi,
+  type PostflopRangeContext,
+} from "./RangeMatrix13x13";
 
 const PREFLOP_ORDER_6MAX: Readonly<Record<Position6Max, number>> = {
   UTG: 0,
@@ -298,21 +303,46 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
     return `${modeLabel} · ${streetTitle} · ${pos}`;
   }, [view, gtoResult.street, spotLabel]);
 
-  const blockerScore = useMemo(() => {
-    if (view.board.length < 3 || !view.viewerHoleCards || view.viewerHoleCards.length !== 2) {
-      return null;
+  const { blockerScore, postflopContext } = useMemo<{
+    blockerScore: number | null;
+    postflopContext: PostflopRangeContext | null;
+  }>(() => {
+    if (
+      view.board.length < 3 ||
+      (gtoResult.street !== "FLOP" &&
+        gtoResult.street !== "TURN" &&
+        gtoResult.street !== "RIVER")
+    ) {
+      return { blockerScore: null, postflopContext: null };
     }
+    const heroRange = reconstructPlayerRange(view, view.viewerPlayerId);
+    const heroProjection = projectRangeToMatrix13x13(heroRange, view.board);
     const activeVillain = view.players.find(
       (p) => !p.folded && p.id !== view.viewerPlayerId
     );
-    if (!activeVillain) return null;
-    const villainRange = reconstructPlayerRange(view, activeVillain.id);
-    return calcBlockerScore(
-      [view.viewerHoleCards[0], view.viewerHoleCards[1]],
-      villainRange,
-      view.board
-    );
-  }, [view]);
+    let villainProjection = null;
+    let computedBlocker: number | null = null;
+    if (activeVillain) {
+      const villainRange = reconstructPlayerRange(view, activeVillain.id);
+      villainProjection = projectRangeToMatrix13x13(villainRange, view.board);
+      if (view.viewerHoleCards && view.viewerHoleCards.length === 2) {
+        computedBlocker = calcBlockerScore(
+          [view.viewerHoleCards[0], view.viewerHoleCards[1]],
+          villainRange,
+          view.board
+        );
+      }
+    }
+    return {
+      blockerScore: computedBlocker,
+      postflopContext: {
+        street: gtoResult.street,
+        heroProjection,
+        villainProjection,
+        villainLabel: activeVillain?.position,
+      },
+    };
+  }, [view, gtoResult.street]);
 
   const coaching = useMemo(
     () => buildPlainEnglishCoaching(view, heroAction, gtoResult, grade, blockerScore),
@@ -688,6 +718,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
               heroHand={heroCanonical}
               spotLabel={spotLabel}
               sourceTag={gtoResult.sourceTag}
+              postflopContext={postflopContext}
             />
           )}
 
@@ -696,6 +727,9 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
               gtoResult={gtoResult}
               blockerScore={blockerScore}
               toCall={view.toCall}
+              pot={view.pot}
+              effectiveStackBB={Math.max(1, Math.round(view.effectiveStack / bb))}
+              spotLabel={plainStreetLabel}
             />
           )}
         </div>

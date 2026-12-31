@@ -22,6 +22,10 @@ export {
   removeDeadCards,
   updateRangeBayesian,
   countLiveCombos,
+  type PostflopCellCategory,
+  type PostflopCellProjection,
+  type PostflopMatrixProjection,
+  projectRangeToMatrix13x13,
 } from "./rangeTracker";
 
 export {

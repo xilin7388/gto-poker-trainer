@@ -161,6 +161,15 @@ export interface GTODecisionResult {
   villainRangeEquity?: number;
   equityAdvantage?: "Hero" | "Villain" | "Equal";
   nutAdvantage?: "Hero" | "Villain" | "Equal";
+  heroNutShare?: number;
+  villainNutShare?: number;
+  villainRangeCategories?: {
+    overpairs: number;
+    topPairs: number;
+    midPairs: number;
+    draws: number;
+    air: number;
+  };
   boardTexture?: string;
   explanation: string;
   sourceTag: string;
