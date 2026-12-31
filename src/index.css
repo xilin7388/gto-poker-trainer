@@ -42,12 +42,13 @@ body {
 }
 
 /* ============================================================================
- * Light 1 · Crisp Daylight Theme (scoped strictly to [data-theme="light"])
- * Preserves current layout & Dark Mode 100% untouched.
+ * Light Mode · Warm Sand & Linen (scoped strictly to [data-theme="light"])
+ * Zero harsh white glare behind the felt; pure white playing cards pop cleanly.
+ * Preserves Dark Mode 100% untouched.
  * ============================================================================ */
 [data-theme="light"] body {
-  background-color: #f1f5f9;
-  color: #0f172a;
+  background-color: #e5dfd3;
+  color: #1c1917;
 }
 
 /* Page & surface backgrounds */
@@ -58,46 +59,53 @@ body {
 [data-theme="light"] .bg-slate-950\/80,
 [data-theme="light"] .bg-slate-950\/75,
 [data-theme="light"] .bg-slate-950\/70 {
-  background-color: #f1f5f9 !important;
+  background-color: #e5dfd3 !important;
 }
 
 [data-theme="light"] header.bg-slate-950\/95 {
-  background-color: rgba(255, 255, 255, 0.96) !important;
+  background-color: rgba(244, 239, 230, 0.97) !important;
 }
 
 /* Modal backdrops stay dimmed */
 [data-theme="light"] .fixed.inset-0.bg-slate-950\/80,
 [data-theme="light"] .fixed.inset-0.bg-slate-950\/85 {
-  background-color: rgba(15, 23, 42, 0.52) !important;
+  background-color: rgba(28, 25, 23, 0.56) !important;
 }
 
+/* Primary panels (action bar, sidebar, modals, seat badges) */
 [data-theme="light"] .bg-slate-900,
 [data-theme="light"] .bg-slate-900\/95,
 [data-theme="light"] .bg-slate-900\/90,
 [data-theme="light"] .bg-slate-900\/85,
 [data-theme="light"] .bg-slate-900\/80 {
-  background-color: #ffffff !important;
+  background-color: #f5f0e6 !important;
 }
 
+/* Felt table outer room backdrop — warm sand vignette so felt & white cards pop */
+[data-theme="light"] .table-stage-wrap {
+  background: radial-gradient(circle at 50% 45%, #d8cfc0 0%, #c5b9a6 100%) !important;
+}
+
+/* Sub-panels, log rows, preset chips */
 [data-theme="light"] .bg-slate-800,
 [data-theme="light"] .bg-slate-800\/70,
 [data-theme="light"] .bg-slate-800\/80 {
-  background-color: #f1f5f9 !important;
+  background-color: #ece5d8 !important;
 }
 
 [data-theme="light"] .hover\:bg-slate-800:hover,
 [data-theme="light"] .hover\:bg-slate-700:hover {
-  background-color: #e2e8f0 !important;
+  background-color: #ded5c5 !important;
 }
 
-/* Borders */
+/* Warm stone borders */
 [data-theme="light"] .border-slate-800,
 [data-theme="light"] .border-slate-800\/80 {
-  border-color: #e2e8f0 !important;
+  border-color: #c9bda9 !important;
 }
 
 [data-theme="light"] .border-slate-700 {
-  border-color: #cbd5e1 !important;
+  border-color: #b8aa93 !important;
 }
 
 /* Primary & muted text (protect solid colored buttons, gradients, and matrix cells) */
@@ -105,47 +113,47 @@ body {
   .bg-emerald-600, .bg-emerald-500, .bg-rose-600, .bg-rose-600\/90, .bg-sky-600,
   .bg-amber-600, .bg-purple-600, .bg-indigo-600, .bg-gradient-to-br, .matrix-cell
 ):not(.bg-emerald-600 *):not(.bg-rose-600 *):not(.bg-rose-600\/90 *):not(.bg-sky-600 *):not(.bg-amber-600 *):not(.bg-purple-600 *):not(.bg-indigo-600 *):not(.bg-gradient-to-br *):not(.matrix-cell *) {
-  color: #0f172a !important;
+  color: #1c1917 !important;
 }
 
 [data-theme="light"] .text-slate-100,
 [data-theme="light"] .text-slate-200 {
-  color: #0f172a !important;
+  color: #1c1917 !important;
 }
 
 [data-theme="light"] .text-slate-300 {
-  color: #334155 !important;
+  color: #3a342e !important;
 }
 
 [data-theme="light"] .text-slate-400 {
-  color: #475569 !important;
+  color: #575047 !important;
 }
 
 [data-theme="light"] .text-slate-500 {
-  color: #64748b !important;
+  color: #6f665b !important;
 }
 
 [data-theme="light"] .hover\:text-white:hover {
-  color: #0f172a !important;
+  color: #1c1917 !important;
 }
 
-/* Semantic accent text & tinted badges for crisp daylight contrast */
+/* Semantic accent text & tinted badges for warm daylight contrast */
 [data-theme="light"] .text-emerald-300,
 [data-theme="light"] .text-emerald-300\/90,
 [data-theme="light"] .text-emerald-400 {
-  color: #047857 !important;
+  color: #146444 !important;
 }
 
 [data-theme="light"] .text-amber-200,
 [data-theme="light"] .text-amber-300,
 [data-theme="light"] .text-amber-400 {
-  color: #b45309 !important;
+  color: #92400e !important;
 }
 
 [data-theme="light"] .text-indigo-200,
 [data-theme="light"] .text-indigo-300,
 [data-theme="light"] .text-indigo-400 {
-  color: #4338ca !important;
+  color: #3730a3 !important;
 }
 
 [data-theme="light"] .text-sky-200,
@@ -170,41 +178,41 @@ body {
 /* Soft badge & felt pill surfaces in light mode */
 [data-theme="light"] .bg-emerald-500\/15,
 [data-theme="light"] .bg-emerald-500\/20 {
-  background-color: #ecfdf5 !important;
+  background-color: #e4f3ec !important;
 }
 
 [data-theme="light"] .bg-amber-500\/10,
 [data-theme="light"] .bg-amber-500\/20 {
-  background-color: #fef3c7 !important;
+  background-color: #f7ebd2 !important;
 }
 
 [data-theme="light"] .bg-indigo-600\/20,
 [data-theme="light"] .bg-indigo-500\/20 {
-  background-color: #eef2ff !important;
+  background-color: #e8e9fa !important;
 }
 
 [data-theme="light"] .bg-sky-500\/20,
 [data-theme="light"] .bg-sky-500\/25,
 [data-theme="light"] .bg-cyan-500\/25 {
-  background-color: #e0f2fe !important;
+  background-color: #dfeff9 !important;
 }
 
 [data-theme="light"] .bg-rose-500\/15,
 [data-theme="light"] .bg-rose-500\/20,
 [data-theme="light"] .bg-rose-500\/30 {
-  background-color: #ffe4e6 !important;
+  background-color: #fbe2e6 !important;
 }
 
 [data-theme="light"] .bg-sky-950\/95 {
-  background-color: #e0f2fe !important;
+  background-color: #dfeff9 !important;
 }
 
 [data-theme="light"] .bg-amber-950\/95 {
-  background-color: #fef3c7 !important;
+  background-color: #f7ebd2 !important;
 }
 
 [data-theme="light"] .from-amber-900\/95.to-slate-950\/95 {
-  background-image: linear-gradient(to bottom, #fef3c7, #ffffff) !important;
+  background-image: linear-gradient(to bottom, #f7ebd2, #faf6ee) !important;
 }
 
 /* Matrix cells keep crisp white text over colored probability gradients */
@@ -215,9 +223,9 @@ body {
   color: #cbd5e1 !important;
 }
 
-/* Winner pill on dark felt stays crisp */
+/* Winner pill & on-felt pot/stage pills stay crisp warm parchment */
 [data-theme="light"] .winner-pill-felt {
-  background-color: rgba(255, 255, 255, 0.96) !important;
+  background-color: rgba(250, 246, 238, 0.97) !important;
   color: #92400e !important;
 }
 [data-theme="light"] .winner-pill-felt .text-amber-100 {

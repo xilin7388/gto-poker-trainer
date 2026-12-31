@@ -882,7 +882,7 @@ export default function App() {
     document.documentElement.dataset.theme = theme;
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute("content", theme === "light" ? "#ffffff" : "#020617");
+      meta.setAttribute("content", theme === "light" ? "#f4efe6" : "#020617");
     }
     try {
       window.localStorage.setItem("gto_poker_theme_v1", theme);
@@ -2134,7 +2134,7 @@ export default function App() {
         <div className="lg:col-span-9 flex flex-col gap-2 sm:gap-3">
           {/* Felt Casino Table */}
           <div
-            className="relative w-full h-[465px] sm:h-auto sm:min-h-[580px] rounded-2xl sm:rounded-3xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-2xl flex items-center justify-center"
+            className="table-stage-wrap relative w-full h-[465px] sm:h-auto sm:min-h-[580px] rounded-2xl sm:rounded-3xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-2xl flex items-center justify-center"
             style={{
               transform: `scale(${zoomPct / 100})`,
               transformOrigin: "top center",
@@ -2144,13 +2144,13 @@ export default function App() {
             <div
               className={`relative w-[88%] h-[82%] sm:w-[92%] sm:h-[78%] rounded-[999px] border-[8px] sm:border-[12px] flex flex-col items-center justify-center bg-cover bg-center ${
                 theme === "light"
-                  ? "border-amber-900 shadow-[inset_0_0_50px_rgba(0,0,0,0.45),0_12px_32px_rgba(15,23,42,0.18)]"
+                  ? "border-[#4e2e14] shadow-[inset_0_0_50px_rgba(0,0,0,0.45),0_12px_32px_rgba(28,25,23,0.24)]"
                   : "border-amber-950/90 shadow-[inset_0_0_80px_rgba(0,0,0,0.85),0_20px_60px_rgba(0,0,0,0.8)]"
               }`}
               style={{
                 backgroundImage:
                   theme === "light"
-                    ? `radial-gradient(ellipse at center, rgba(30,122,80,0.88), rgba(20,83,56,0.96)), url(${pokerBg})`
+                    ? `radial-gradient(ellipse at center, rgba(30,97,67,0.90), rgba(18,61,42,0.97)), url(${pokerBg})`
                     : `radial-gradient(ellipse at center, rgba(16,85,56,0.72), rgba(6,44,30,0.92)), url(${pokerBg})`,
               }}
             >

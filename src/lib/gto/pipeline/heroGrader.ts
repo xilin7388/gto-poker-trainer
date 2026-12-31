@@ -172,21 +172,38 @@ export function gradeHeroAction(
     if (effectiveAmount > 0) {
       const gtoSizingChips = Math.round(gto.recommendedSizingBB * bb);
       const diffPctPot = Math.abs(effectiveAmount - gtoSizingChips) / potChips;
+      const sizeRatio = gtoSizingChips > 0 ? effectiveAmount / gtoSizingChips : 1;
+      const minSnapRatio = isBeginner ? 0.72 : 0.80;
+      const maxSnapRatio = isBeginner ? 1.38 : 1.25;
+      const withinRatioSnap = sizeRatio >= minSnapRatio && sizeRatio <= maxSnapRatio;
+      const ratioExcess =
+        sizeRatio > maxSnapRatio
+          ? sizeRatio - maxSnapRatio
+          : sizeRatio < minSnapRatio
+          ? (minSnapRatio - sizeRatio) * 1.4
+          : 0;
       if (isAllInSizingCheck) {
         allInDiffPctPot = diffPctPot;
       }
 
-      if (diffPctPot <= sizingTolerance) {
-        // Snaps cleanly within tolerance -> zero penalty
+      if (diffPctPot <= sizingTolerance && withinRatioSnap) {
+        // Snaps cleanly within both pot-diff and ratio tolerance -> zero penalty
         sizingPenaltyBB = 0;
-        if (diffPctPot > 0.02) {
+        if (diffPctPot > 0.02 || Math.abs(sizeRatio - 1) > 0.08) {
           sizingSnappedNote = ` Sizing snapped within ±${Math.round(sizingTolerance * 100)}% pot of GTO ${gto.recommendedSizingBB.toFixed(1)}bb.`;
         }
       } else if (isAggressiveOptimal || isAllInSizingCheck) {
-        // Mild proportional EV penalty for sizing far off-tree
-        const excess = diffPctPot - sizingTolerance;
-        sizingPenaltyBB = Math.min(potBB * 0.12, potBB * excess * 0.15);
-        sizingSnappedNote = ` Sizing deviated by ${(diffPctPot * 100).toFixed(0)}% pot from GTO ${gto.recommendedSizingBB.toFixed(1)}bb.`;
+        // Proportional EV penalty driven by both pot-diff and sizing-ratio distortion (e.g. 2x too big)
+        const potExcess = Math.max(0, diffPctPot - sizingTolerance);
+        const ratioPenaltyPct = Math.min(0.065, ratioExcess * 0.08);
+        const potPenaltyPct = Math.min(0.14, potExcess * 0.16);
+        sizingPenaltyBB = potBB * Math.max(potPenaltyPct, ratioPenaltyPct);
+        if ((sizeRatio >= 1.75 || sizeRatio <= 0.55) && !isAllInSizingCheck) {
+          // Ensure a ~2x oversized or ~0.5x undersized bet registers as MISTAKE (~5.5% pot), not OPTIMAL or bogus BLUNDER
+          const minSizingFloor = Math.min(potBB * 0.06, Math.max(0.25, potBB * 0.055));
+          sizingPenaltyBB = Math.max(sizingPenaltyBB, minSizingFloor);
+        }
+        sizingSnappedNote = ` Sizing deviated by ${(diffPctPot * 100).toFixed(0)}% pot (${sizeRatio.toFixed(1)}× GTO ${gto.recommendedSizingBB.toFixed(1)}bb).`;
       }
     }
   }

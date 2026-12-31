@@ -329,31 +329,40 @@ export function solvePostflopSpot(
     betFreq = Math.max(0, Math.min(0.96, betFreq));
     const checkFreq = 1 - betFreq;
 
-    // Check if bet sizing clamps to ALL_IN (>= 65% of remaining stack)
+    // Check if bet sizing clamps to ALL_IN (>= 65% of effective remaining stack)
     const betChips = potChips * chosenSizeFraction;
+    const effectiveMaxBetChips = heroPlayer
+      ? Math.min(heroPlayer.stack, Math.max(effStackChips, bb))
+      : effStackChips;
     const isAllInBet =
       heroPlayer &&
-      heroPlayer.stack > 0 &&
-      betChips >= 0.65 * heroPlayer.stack &&
+      effectiveMaxBetChips > 0 &&
+      betChips >= 0.65 * effectiveMaxBetChips &&
       (view.legalActions?.canAllIn ?? true);
 
     const finalAggAction: ActionType = isAllInBet ? "ALL_IN" : aggAction;
     if (isAllInBet && heroPlayer) {
-      recommendedSizingBB = Number(((heroPlayer.currentBet + heroPlayer.stack) / bb).toFixed(2));
+      recommendedSizingBB = Number(
+        ((heroPlayer.currentBet + effectiveMaxBetChips) / bb).toFixed(2)
+      );
     } else {
       const minTargetChips =
         finalAggAction === "BET"
           ? (view.legalActions?.minBetTo ?? bb)
           : (view.legalActions?.minRaiseTo ?? Math.max(view.currentBet + bb, bb));
-      const maxTargetChips =
+      const legalMaxChips =
         view.legalActions?.maxBetTo ??
         (heroPlayer ? heroPlayer.currentBet + heroPlayer.stack : Number.POSITIVE_INFINITY);
+      const maxTargetChips = Math.min(
+        legalMaxChips,
+        (heroPlayer?.currentBet ?? 0) + effectiveMaxBetChips
+      );
       const rawTargetChips =
         finalAggAction === "BET"
           ? betChips
           : (heroPlayer?.currentBet ?? 0) + betChips;
       const clampedTargetChips = Math.min(
-        maxTargetChips,
+        Math.max(minTargetChips, maxTargetChips),
         Math.max(minTargetChips, rawTargetChips)
       );
       recommendedSizingBB = Number((clampedTargetChips / bb).toFixed(2));
@@ -494,27 +503,38 @@ export function solvePostflopSpot(
       raiseFreq = 0;
     }
 
-    // Target raise sizing: ~2.4x facing bet, clamped strictly inside [minRaiseTo, maxBetTo]
+    // Target raise sizing: ~2.4x facing bet, clamped strictly inside [minRaiseTo, effectiveMaxTo]
     const facingBetChips = Math.max(view.currentBet, toCallChips);
     const minRaiseToChips = view.legalActions?.minRaiseTo ?? facingBetChips * 2;
-    const maxBetToChips =
+    const legalMaxBetTo =
       view.legalActions?.maxBetTo ??
       (heroPlayer ? heroPlayer.currentBet + heroPlayer.stack : Number.POSITIVE_INFINITY);
+    const effectiveStackMaxTo =
+      heroPlayer && effStackChips > 0
+        ? heroPlayer.currentBet + Math.min(heroPlayer.stack, Math.max(effStackChips, toCallChips + bb))
+        : legalMaxBetTo;
+    const maxBetToChips = Math.max(
+      minRaiseToChips,
+      Math.min(legalMaxBetTo, effectiveStackMaxTo)
+    );
     const targetRaiseChips = Math.min(
       maxBetToChips,
       Math.max(facingBetChips * 2.4, minRaiseToChips)
     );
     const raiseAddedChips = Math.max(0, targetRaiseChips - (heroPlayer?.currentBet ?? 0));
+    const effectiveRemaining = heroPlayer
+      ? Math.min(heroPlayer.stack, Math.max(effStackChips, 1))
+      : Math.max(effStackChips, 1);
     const isAllInRaise =
       heroPlayer &&
-      heroPlayer.stack > 0 &&
-      raiseAddedChips >= 0.65 * heroPlayer.stack &&
+      effectiveRemaining > 0 &&
+      raiseAddedChips >= 0.65 * effectiveRemaining &&
       (view.legalActions?.canAllIn ?? true);
 
     const aggAction: ActionType = isAllInRaise ? "ALL_IN" : "RAISE";
     const finalRaiseChips =
       isAllInRaise && heroPlayer
-        ? heroPlayer.currentBet + heroPlayer.stack
+        ? heroPlayer.currentBet + effectiveRemaining
         : Math.min(maxBetToChips, Math.max(minRaiseToChips, targetRaiseChips));
     recommendedSizingBB = Number((finalRaiseChips / bb).toFixed(2));
 

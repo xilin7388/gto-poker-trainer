@@ -248,6 +248,147 @@ describe("200-Hand Audit Regression Suite (P0 & P1 Fixes)", () => {
       expect(b.body).not.toContain("future cards");
     }
   });
+
+  it("Sizing Feedback: betting 2x too big postflop grades MISTAKE and gives distinct oversized coaching vs exact GTO bet", () => {
+    let state = createTableState({
+      mode: "1v1",
+      smallBlind: 1,
+      bigBlind: 2,
+      startingStack: 200,
+      seed: 9201,
+    });
+    state = startNewHand(state, 9201);
+    const sb = state.players[state.activePlayerIndex];
+    const bbPlayer = state.players.find((p) => p.id !== sb.id)!;
+    state = applyAction(state, { playerId: sb.id, action: "RAISE", amount: 10 });
+    state = applyAction(state, { playerId: bbPlayer.id, action: "CALL" });
+    // Flop pot = $20 (10bb)
+    const view = getPublicGameView(state, bbPlayer.id);
+    const syntheticGto = {
+      street: "FLOP" as const,
+      spotId: "postflop_1v1_flop_BB_OOP_2way",
+      recommendedAction: "BET" as const,
+      recommendedSizingBB: 3.0, // $6 (30% pot)
+      freqs: { BET: 0.78, CHECK: 0.22 },
+      evByActionBB: { BET: 5.2, CHECK: 4.9 },
+      potOdds: 0,
+      mdf: 1,
+      spr: 9.5,
+      handEquity: 0.68,
+      explanation: "Synthetic flop bet spot.",
+      sourceTag: "test",
+    };
+
+    const exactGrade = gradeHeroAction(
+      view,
+      { playerId: bbPlayer.id, action: "BET", amount: 6 },
+      syntheticGto,
+      { strictness: "beginner" }
+    );
+    const exactCoach = buildPlainEnglishCoaching(
+      view,
+      { playerId: bbPlayer.id, action: "BET", amount: 6 },
+      syntheticGto,
+      exactGrade
+    );
+    expect(exactGrade.tier).toBe("OPTIMAL");
+    expect(exactCoach.headline).toContain("Nice flop play");
+
+    const doubleGrade = gradeHeroAction(
+      view,
+      { playerId: bbPlayer.id, action: "BET", amount: 12 },
+      syntheticGto,
+      { strictness: "beginner" }
+    );
+    const doubleCoach = buildPlainEnglishCoaching(
+      view,
+      { playerId: bbPlayer.id, action: "BET", amount: 12 },
+      syntheticGto,
+      doubleGrade
+    );
+    expect(doubleGrade.tier).not.toBe("OPTIMAL");
+    expect(doubleCoach.headline).toContain("Right action, too big");
+    expect(doubleCoach.headline).toContain("2.0×");
+    expect(doubleCoach.whyBullets[0].title.toLowerCase()).toContain("too large");
+    expect(doubleCoach.headline).not.toBe(exactCoach.headline);
+
+    const halfGrade = gradeHeroAction(
+      view,
+      { playerId: bbPlayer.id, action: "BET", amount: 3 },
+      syntheticGto,
+      { strictness: "beginner" }
+    );
+    const halfCoach = buildPlainEnglishCoaching(
+      view,
+      { playerId: bbPlayer.id, action: "BET", amount: 3 },
+      syntheticGto,
+      halfGrade
+    );
+    expect(halfCoach.headline).toContain("Right action, too small");
+    expect(halfCoach.whyBullets[0].title.toLowerCase()).toContain("too small");
+  });
+
+  it("Sizing Feedback: raising 2x too big preflop produces oversized raise coaching instead of generic Well played", () => {
+    let state = createTableState({
+      mode: "6max",
+      smallBlind: 1,
+      bigBlind: 2,
+      startingStack: 200,
+      seed: 9202,
+    });
+    state = startNewHand(state, 9202);
+    const utg = state.players[state.activePlayerIndex];
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === utg.id ? { ...p, holeCards: [c("AS"), c("AH")] } : p
+      ),
+    };
+    const view = getPublicGameView(state, utg.id);
+    const gto = evaluateGTOContext(view, { seed: 9202 });
+    expect(gto.recommendedAction).toBe("RAISE");
+
+    const bigGrade = gradeHeroAction(
+      view,
+      { playerId: utg.id, action: "RAISE", amount: 12 },
+      gto,
+      { strictness: "beginner" }
+    );
+    const bigCoach = buildPlainEnglishCoaching(
+      view,
+      { playerId: utg.id, action: "RAISE", amount: 12 },
+      gto,
+      bigGrade
+    );
+    expect(bigCoach.headline).toContain("Right action, too big");
+    expect(bigCoach.whyBullets[0].title.toLowerCase()).toContain("too large");
+  });
+
+  it("Stack Awareness: postflop sizing caps cleanly against a short-stacked opponent's effective stack", () => {
+    let state = createTableState({
+      mode: "1v1",
+      smallBlind: 1,
+      bigBlind: 2,
+      startingStack: 200,
+      seed: 9203,
+    });
+    state = startNewHand(state, 9203);
+    const sb = state.players[state.activePlayerIndex];
+    const bbPlayer = state.players.find((p) => p.id !== sb.id)!;
+    state = applyAction(state, { playerId: sb.id, action: "RAISE", amount: 10 });
+    state = applyAction(state, { playerId: bbPlayer.id, action: "CALL" });
+    // Hero (BB) has $190, Villain (SB) only has $16 left -> effectiveStack = $16
+    state = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === sb.id ? { ...p, stack: 16 } : { ...p, holeCards: [c("AS"), c("AH")] }
+      ),
+    };
+    const view = getPublicGameView(state, bbPlayer.id);
+    expect(view.effectiveStack).toBe(16);
+    const gto = evaluateGTOContext(view, { seed: 9203 });
+    expect(gto.recommendedSizingBB * view.bigBlind).toBeLessThanOrEqual(16.5);
+  });
 });
 
 describe("1,000-Hand Headless Fuzz & GTO Invariant Simulation (500 6-Max + 500 1v1)", () => {

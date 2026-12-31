@@ -127,6 +127,72 @@ function withIndefiniteArticle(handName: string): string {
   return /^[aeiou]/i.test(handName) ? `an ${handName}` : `a ${handName}`;
 }
 
+type SizingStatus = "NONE" | "EXACT" | "SLIGHTLY_BIG" | "OVERSIZED" | "SLIGHTLY_SMALL" | "UNDERSIZED";
+
+interface SizingAnalysis {
+  status: SizingStatus;
+  ratio: number;
+  heroDollars: number;
+  gtoDollars: number;
+  heroPctPot: number;
+  gtoPctPot: number;
+}
+
+function analyzeHeroSizing(
+  heroAction: PlayerActionInput,
+  gtoResult: GTODecisionResult,
+  bb: number,
+  potChips: number
+): SizingAnalysis {
+  const isAgg = heroAction.action === "BET" || heroAction.action === "RAISE";
+  const gtoDollars =
+    gtoResult.recommendedSizingBB > 0
+      ? Math.round(gtoResult.recommendedSizingBB * bb)
+      : 0;
+  const heroDollars =
+    isAgg && typeof heroAction.amount === "number" && heroAction.amount > 0
+      ? Math.round(heroAction.amount)
+      : 0;
+
+  if (!isAgg || gtoDollars <= 0 || heroDollars <= 0) {
+    return { status: "NONE", ratio: 1, heroDollars, gtoDollars, heroPctPot: 0, gtoPctPot: 0 };
+  }
+
+  const ratio = heroDollars / gtoDollars;
+  const safePot = Math.max(potChips, bb);
+  const heroPctPot = Math.round((heroDollars / safePot) * 100);
+  const gtoPctPot = Math.round((gtoDollars / safePot) * 100);
+
+  let status: SizingStatus = "EXACT";
+  if (ratio >= 1.45) {
+    status = "OVERSIZED";
+  } else if (ratio <= 0.65) {
+    status = "UNDERSIZED";
+  } else if (ratio >= 1.18) {
+    status = "SLIGHTLY_BIG";
+  } else if (ratio <= 0.85) {
+    status = "SLIGHTLY_SMALL";
+  }
+
+  return { status, ratio, heroDollars, gtoDollars, heroPctPot, gtoPctPot };
+}
+
+function formatStackContext(view: PublicGameView, bb: number): string {
+  const hero = view.players.find((p) => p.id === view.viewerPlayerId);
+  if (!hero) return "";
+  const heroTotal = hero.stack + hero.currentBet;
+  const villains = view.players.filter((p) => !p.folded && p.id !== view.viewerPlayerId);
+  if (villains.length === 0) return "";
+  const maxVillainTotal = Math.max(...villains.map((v) => v.stack + v.currentBet));
+  const effChips = Math.min(heroTotal, maxVillainTotal);
+  const effBB = Math.max(1, Math.round(effChips / bb));
+  const isUneven = Math.abs(heroTotal - maxVillainTotal) >= bb * 10;
+  if (isUneven) {
+    return ` At ${effBB}bb effective (your $${heroTotal} vs Villain's $${maxVillainTotal} stack),`;
+  }
+  return ` At ${effBB}bb effective,`;
+}
+
 function getPlayersBehind6Max(pos: Position): Position6Max[] {
   const idx = POSITIONS_6MAX_ORDER.indexOf(pos as Position6Max);
   if (idx < 0) return [];
@@ -239,8 +305,29 @@ function buildPreflopCoaching(
   } else if (optimal === "RAISE" || optimal === "ALL_IN") {
     const optText = formatActionPlain(optimal, gtoResult.recommendedSizingBB, bb);
     const heroMatched = heroAction.action === optimal || (heroAction.action === "BET" && optimal === "RAISE");
-    if (heroMatched && grade.tier === "OPTIMAL") {
-      headline = `Well played — ${hand.canonical} from ${posShort} is a profitable ${optText} (${optFreqPct}% GTO) at ${effStackBB}bb.`;
+    const sizing = heroMatched && optimal === "RAISE"
+      ? analyzeHeroSizing(heroAction, gtoResult, bb, view.pot)
+      : { status: "NONE" as SizingStatus, ratio: 1, heroDollars: 0, gtoDollars: 0, heroPctPot: 0, gtoPctPot: 0 };
+    if (heroMatched && sizing.status === "OVERSIZED") {
+      headline = `Right action, too big — ${hand.canonical} from ${posShort} wants to raise (${optFreqPct}% GTO), but ${heroBetAmtText} is ${sizing.ratio.toFixed(1)}× larger than the GTO size of ${openDollar}.`;
+      whyBullets.push({
+        title: "Why your raise size is too large",
+        body: `Raising to ${heroBetAmtText} instead of ${openDollar} risks extra chips to win the same pot and folds out weaker hands you dominate.${formatStackContext(view, bb)} sticking close to ${openDollar} keeps worse hands calling while keeping the pot manageable.`,
+      });
+    } else if (heroMatched && sizing.status === "UNDERSIZED") {
+      headline = `Right action, too small — ${hand.canonical} from ${posShort} wants to raise (${optFreqPct}% GTO), but ${heroBetAmtText} is smaller than the GTO size of ${openDollar}.`;
+      whyBullets.push({
+        title: "Why your raise size is too small",
+        body: `Raising to ${heroBetAmtText} instead of ${openDollar} gives opponents cheap pot odds to call profitably with speculative hands.${formatStackContext(view, bb)} sizing up to ${openDollar} denies equity and builds value cleanly.`,
+      });
+    } else if (heroMatched && grade.tier === "OPTIMAL") {
+      const sizeNote =
+        sizing.status === "SLIGHTLY_BIG"
+          ? ` (${heroBetAmtText} is slightly larger than GTO ${openDollar}, still within tolerance)`
+          : sizing.status === "SLIGHTLY_SMALL"
+          ? ` (${heroBetAmtText} is slightly smaller than GTO ${openDollar}, still within tolerance)`
+          : "";
+      headline = `Well played — ${hand.canonical} from ${posShort} is a profitable ${optText} (${optFreqPct}% GTO) at ${effStackBB}bb${sizeNote}.`;
     } else if (heroMatched && grade.tier !== "OPTIMAL") {
       headline = `Right action, off-tree sizing — ${hand.canonical} prefers to ${optText} (${optFreqPct}% GTO) instead of ${heroActionPlain}.`;
     } else if (!heroMatched && canPraiseMixed) {
@@ -561,10 +648,24 @@ function buildPostflopCoaching(
   const heroMatchedOptimal = heroAction.action === optimal;
   const heroFreqPct = Math.round(grade.actionFrequency * 100);
   const isGoodTier = grade.tier === "OPTIMAL" || grade.tier === "INACCURACY";
+  const postflopSizing =
+    heroMatchedOptimal && (optimal === "BET" || optimal === "RAISE")
+      ? analyzeHeroSizing(heroAction, gtoResult, bb, view.pot)
+      : { status: "NONE" as SizingStatus, ratio: 1, heroDollars: 0, gtoDollars: 0, heroPctPot: 0, gtoPctPot: 0 };
 
   let headline: string;
-  if (heroMatchedOptimal && isGoodTier) {
-    headline = `Nice ${street.toLowerCase()} play — with ${handLabel}, GTO favors ${optText} (${optFreqPct}%).`;
+  if (heroMatchedOptimal && postflopSizing.status === "OVERSIZED") {
+    headline = `Right action, too big — on the ${street.toLowerCase()}, ${handLabel} wants to ${optimal.toLowerCase()} (${optFreqPct}% GTO), but ${heroText} (${postflopSizing.heroPctPot}% pot) is ${postflopSizing.ratio.toFixed(1)}× larger than the GTO size of ${optText} (${postflopSizing.gtoPctPot}% pot).`;
+  } else if (heroMatchedOptimal && postflopSizing.status === "UNDERSIZED") {
+    headline = `Right action, too small — on the ${street.toLowerCase()}, ${handLabel} wants to ${optimal.toLowerCase()} (${optFreqPct}% GTO), but ${heroText} (${postflopSizing.heroPctPot}% pot) is much smaller than the GTO size of ${optText} (${postflopSizing.gtoPctPot}% pot).`;
+  } else if (heroMatchedOptimal && isGoodTier) {
+    const slightNote =
+      postflopSizing.status === "SLIGHTLY_BIG"
+        ? ` — your ${heroText} is slightly larger than GTO ${optText}, still close enough`
+        : postflopSizing.status === "SLIGHTLY_SMALL"
+        ? ` — your ${heroText} is slightly smaller than GTO ${optText}, still close enough`
+        : "";
+    headline = `Nice ${street.toLowerCase()} play — with ${handLabel}, GTO favors ${optText} (${optFreqPct}%)${slightNote}.`;
   } else if (
     optimal === "ALL_IN" &&
     (heroAction.action === "RAISE" || heroAction.action === "BET") &&
@@ -598,6 +699,19 @@ function buildPostflopCoaching(
       : `Why This Play Fits This ${street}`;
   const whyBullets: CoachingBullet[] = [];
   const quickAdjustments: CoachingBullet[] = [];
+
+  // 0. Dedicated Sizing Bullet whenever Hero picked the right aggressive action at an off-tree size
+  if (postflopSizing.status === "OVERSIZED") {
+    whyBullets.push({
+      title: `Why ${heroText} is too large here`,
+      body: `Betting ${postflopSizing.heroPctPot}% pot (${postflopSizing.ratio.toFixed(1)}× the GTO ${postflopSizing.gtoPctPot}% pot target) folds out weaker hands you beat while making Villain continue mostly with stronger hands or big draws.${formatStackContext(view, bb)} sizing around ${optText} keeps worse hands calling and matches the ${gtoResult.spr.toFixed(1)} SPR cleanly.`,
+    });
+  } else if (postflopSizing.status === "UNDERSIZED") {
+    whyBullets.push({
+      title: `Why ${heroText} is too small here`,
+      body: `Sizing down to ${postflopSizing.heroPctPot}% pot (vs GTO ${postflopSizing.gtoPctPot}% pot) gives Villain cheap pot odds to draw out or float profitably, leaving value and protection on the table.${formatStackContext(view, bb)} betting around ${optText} builds the pot properly for this ${gtoResult.spr.toFixed(1)} SPR.`,
+    });
+  }
 
   // 1. Explicit Made-Hand & Value/All-In Reasoning (especially for Straight/Flush/Two Pair+)
   if (madeHandDesc && isStrongMadeHand) {
