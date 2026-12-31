@@ -327,6 +327,7 @@ interface LogEntry {
   text: string;
   tone: "info" | "action" | "grade" | "win";
   tier?: GTOGradeTier | "CLOSE";
+  stepIndex?: number;
 }
 
 // Seat layout coordinates around the oval table (percentages)
@@ -1238,6 +1239,7 @@ export default function App() {
             resolvedAmount ?? legalActions?.callAmount ?? 1
           );
         }
+        const nextStepIdx = decisionSteps.length;
         setDecisionSteps((prev) => [
           ...prev,
           {
@@ -1257,6 +1259,7 @@ export default function App() {
           text: `${formatActionWithBB(action, resolvedAmount ?? (action === "CALL" || action === "LIMP" ? legalActions?.callAmount : undefined), BIG_BLIND)} · ${logTierText} (-${grade.evLossBB.toFixed(2)}bb)`,
           tone: "grade",
           tier: displayTier,
+          stepIndex: nextStepIdx,
         });
         setTableState(next);
       }
@@ -1269,6 +1272,7 @@ export default function App() {
       gradingMode,
       legalActions,
       clampedBetTo,
+      decisionSteps.length,
       playActionSound,
       soundEnabled,
       triggerFlyingChip,
@@ -1296,6 +1300,7 @@ export default function App() {
       triggerFlyingChip(heroSeat.seatIndex, heroAction.amount ?? 1);
     }
 
+    const nextStepIdx = decisionSteps.length;
     setDecisionSteps((prev) => [
       ...prev,
       {
@@ -1328,11 +1333,12 @@ export default function App() {
       text: `${formatActionWithBB(heroAction.action, logAmt, BIG_BLIND)} · ${logTierText} (-${grade.evLossBB.toFixed(2)}bb)`,
       tone: "grade",
       tier: displayTier,
+      stepIndex: nextStepIdx,
     });
 
     setPendingAudit(null);
     setTableState(next);
-  }, [pendingAudit, playActionSound, triggerFlyingChip, appendLog]);
+  }, [pendingAudit, decisionSteps.length, playActionSound, triggerFlyingChip, appendLog]);
 
   // Undo audited move from GTO Audit Gate
   const handleUndoAudit = useCallback(() => {
@@ -1379,6 +1385,7 @@ export default function App() {
     setFlightPack(updatedPack);
     setPendingAudit(null);
     setDecisionSteps([]);
+    setLogs([]);
     setTableState((current) => {
       const targetStack = stackDepthBB * BIG_BLIND;
       const toppedUp: TableState = {
@@ -1391,13 +1398,7 @@ export default function App() {
       };
       return startNewHand(toppedUp, nextSeed);
     });
-    appendLog({
-      street: "PREFLOP",
-      actor: "Dealer",
-      text: `Dealt Hand #${tableState.handNumber + 1}.`,
-      tone: "info",
-    });
-  }, [stackDepthBB, tableState.handOver, tableState.handNumber, appendLog]);
+  }, [stackDepthBB, tableState.handOver]);
 
   // Switch Mode (6max <-> 1v1) or Stack Depth (20BB / 40BB / 100BB)
   const handleResetSession = useCallback(
@@ -1429,6 +1430,7 @@ export default function App() {
     setFlightPack(updatedPack);
     setPendingAudit(null);
     setDecisionSteps([]);
+    setLogs([]);
     setTableState((current) => {
       const refilled: TableState = {
         ...current,
@@ -1440,30 +1442,22 @@ export default function App() {
       };
       return startNewHand(refilled, nextSeed);
     });
-    appendLog({
-      street: "PREFLOP",
-      actor: "Cashier",
-      text: `Topped up all stacks to $${targetStack} (${stackDepthBB}BB).`,
-      tone: "info",
-    });
-  }, [stackDepthBB, appendLog]);
+  }, [stackDepthBB]);
 
-  // Time-Travel Redo from Step-by-Step Replayer
+  // Rewind hand back to a specific Hero decision step (from Action Log or Post-Hand Replayer)
   const handleRedoFromStep = useCallback(
     (stepIdx: number) => {
       const step = decisionSteps[stepIdx];
       if (!step) return;
       setPendingAudit(null);
       setDecisionSteps((prev) => prev.slice(0, stepIdx));
-      setTableState(cloneTableState(step.tableSnapshot));
-      appendLog({
-        street: step.stage,
-        actor: "Replayer",
-        text: `Time-traveled back to Step #${stepIdx + 1} (${step.stage}). Choose your new line!`,
-        tone: "info",
+      setLogs((prev) => {
+        const cutIdx = prev.findIndex((entry) => entry.stepIndex === stepIdx);
+        return cutIdx >= 0 ? prev.slice(0, cutIdx) : prev;
       });
+      setTableState(cloneTableState(step.tableSnapshot));
     },
-    [decisionSteps, appendLog]
+    [decisionSteps]
   );
 
   // Live on-demand GTO analysis (for the Live Range Matrix & Macro Stats drawer)
@@ -2753,14 +2747,19 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Step-by-Step Audit Replayer with Time-Travel Redo */}
+              {/* Step-by-Step Audit Replayer with Time-Travel Retry */}
               {decisionSteps.length > 0 && activeReplayerStep && (
                 <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-200">
-                      <History className="w-4 h-4 text-indigo-400" />
-                      Step-by-Step Audit Replayer (Step {replayStepIdx + 1} of{" "}
-                      {decisionSteps.length})
+                    <div>
+                      <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-200">
+                        <History className="w-4 h-4 text-indigo-400" />
+                        Hand Review Replayer (Decision {replayStepIdx + 1} of{" "}
+                        {decisionSteps.length})
+                      </div>
+                      <p className="text-[11px] text-slate-400 mt-0.5">
+                        Use arrows to browse your moves, or rewind the hand to try a different play.
+                      </p>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -2768,6 +2767,7 @@ export default function App() {
                         disabled={replayStepIdx <= 0}
                         onClick={() => setReplayStepIdx((i) => Math.max(0, i - 1))}
                         className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                        title="Previous Decision"
                       >
                         <ChevronLeft className="w-4 h-4" />
                       </button>
@@ -2780,6 +2780,7 @@ export default function App() {
                           )
                         }
                         className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
+                        title="Next Decision"
                       >
                         <ChevronRight className="w-4 h-4" />
                       </button>
@@ -2787,9 +2788,12 @@ export default function App() {
                         type="button"
                         onClick={() => handleRedoFromStep(replayStepIdx)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-colors cursor-pointer"
+                        title="Rewind the table back to this exact decision so you can play a different move"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
-                        Redo from Step
+                        Try Again from{" "}
+                        {activeReplayerStep.stage.charAt(0) +
+                          activeReplayerStep.stage.slice(1).toLowerCase()}
                       </button>
                     </div>
                   </div>
@@ -2885,16 +2889,21 @@ export default function App() {
           )}
         </div>
 
-        {/* RIGHT SIDEBAR: LIVE ACTION LOG */}
+        {/* RIGHT SIDEBAR: CURRENT HAND ACTION LOG (with click-to-retry on Hero moves) */}
         <aside className="lg:col-span-3 bg-slate-900/95 border border-slate-800 rounded-2xl p-3.5 flex flex-col max-h-[760px] shadow-xl">
-          <div className="flex items-center justify-between border-b border-slate-800 pb-2.5 mb-2.5">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-              <History className="w-4 h-4 text-emerald-400" />
-              Live Action Log
-            </h2>
-            <span className="text-[10px] font-mono text-slate-500">
-              {logs.length >= 80 ? `Last ${logs.length} events` : `${logs.length} events`}
-            </span>
+          <div className="border-b border-slate-800 pb-2.5 mb-2.5 space-y-1">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
+                <History className="w-4 h-4 text-emerald-400" />
+                Hand #{tableState.handNumber} Action Log
+              </h2>
+              <span className="text-[10px] font-mono text-slate-500">
+                {logs.length} {logs.length === 1 ? "move" : "moves"}
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-400">
+              Current hand only · Click <strong className="text-slate-200">Retry</strong> on any of your moves to replay from that spot.
+            </p>
           </div>
 
           <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
@@ -2903,35 +2912,57 @@ export default function App() {
                 Hand #{tableState.handNumber} started. Waiting for actions…
               </div>
             ) : (
-              logs.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="text-xs rounded-lg px-2.5 py-1.5 bg-slate-950/70 border border-slate-800/80"
-                >
-                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
-                    <span>{entry.street}</span>
-                    {entry.tier && (
-                      <span
-                        className={
-                          entry.tier === "OPTIMAL"
-                            ? "text-emerald-400 font-bold"
-                            : entry.tier === "BLUNDER"
-                            ? "text-rose-400 font-bold"
-                            : entry.tier === "CLOSE"
-                            ? "text-sky-400 font-bold"
-                            : "text-amber-400 font-bold"
-                        }
-                      >
-                        {entry.tier === "CLOSE" ? "CLOSE (ALT LINE)" : entry.tier}
-                      </span>
-                    )}
+              logs.map((entry) => {
+                const canRewindHere =
+                  entry.stepIndex !== undefined &&
+                  Boolean(decisionSteps[entry.stepIndex]);
+                return (
+                  <div
+                    key={entry.id}
+                    className={`text-xs rounded-lg px-2.5 py-1.5 border ${
+                      canRewindHere
+                        ? "bg-slate-950/90 border-indigo-500/35"
+                        : "bg-slate-950/70 border-slate-800/80"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono text-slate-500">
+                      <span>{entry.street}</span>
+                      <div className="flex items-center gap-2">
+                        {entry.tier && (
+                          <span
+                            className={
+                              entry.tier === "OPTIMAL"
+                                ? "text-emerald-400 font-bold"
+                                : entry.tier === "BLUNDER"
+                                ? "text-rose-400 font-bold"
+                                : entry.tier === "CLOSE"
+                                ? "text-sky-400 font-bold"
+                                : "text-amber-400 font-bold"
+                            }
+                          >
+                            {entry.tier === "CLOSE" ? "CLOSE (ALT LINE)" : entry.tier}
+                          </span>
+                        )}
+                        {canRewindHere && (
+                          <button
+                            type="button"
+                            onClick={() => handleRedoFromStep(entry.stepIndex!)}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-500/40 text-[10px] font-sans font-semibold text-indigo-300 transition-colors cursor-pointer"
+                            title={`Rewind Hand #${tableState.handNumber} back to this ${entry.street.toLowerCase()} decision`}
+                          >
+                            <RotateCcw className="w-2.5 h-2.5" />
+                            Retry
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="text-slate-200 mt-0.5">
+                      <strong className="text-slate-100">{entry.actor}:</strong>{" "}
+                      {entry.text}
+                    </div>
                   </div>
-                  <div className="text-slate-200 mt-0.5">
-                    <strong className="text-slate-100">{entry.actor}:</strong>{" "}
-                    {entry.text}
-                  </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </aside>
