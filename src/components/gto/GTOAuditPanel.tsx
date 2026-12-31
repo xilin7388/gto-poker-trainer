@@ -31,7 +31,7 @@ import {
   buildPlainEnglishCoaching,
   reconstructPlayerRange,
 } from "../../lib/gto/pipeline";
-import { MacroStatsPanel, RangeMatrix13x13 } from "./RangeMatrix13x13";
+import { MacroStatsPanel, RangeMatrix13x13, isUnopenedPreflopRfi } from "./RangeMatrix13x13";
 
 const PREFLOP_ORDER_6MAX: Readonly<Record<Position6Max, number>> = {
   UTG: 0,
@@ -74,7 +74,7 @@ export function derivePreflopMatrixForView(view: PublicGameView): {
   }
   const effStackBB =
     Number.isFinite(rawEffStackBB) && rawEffStackBB > 0
-      ? Math.max(10, Math.round(rawEffStackBB))
+      ? Math.max(1, Math.round(rawEffStackBB))
       : 100;
 
   const preflopActions = view.actionHistory.filter((a) => a.street === "PREFLOP");
@@ -89,6 +89,7 @@ export function derivePreflopMatrixForView(view: PublicGameView): {
   const heroLimpedBefore = limps.some((a) => a.playerId === view.viewerPlayerId);
 
   let scenario: PreflopScenario = "RFI";
+  let isColdFacing3Bet = false;
   let villainPos: Position | undefined;
   let openSizeBB: number | undefined;
   let facingBetBB: number | undefined;
@@ -124,7 +125,9 @@ export function derivePreflopMatrixForView(view: PublicGameView): {
     }
   } else if (raises.length === 2) {
     const lastRaise = raises[raises.length - 1];
+    const heroHasRaised = raises.some((r) => r.playerId === view.viewerPlayerId);
     scenario = view.mode === "1v1" && heroPos === "BB" ? "FACING_4BET" : "FACING_3BET";
+    isColdFacing3Bet = view.mode === "6max" && scenario === "FACING_3BET" && !heroHasRaised;
     villainPos = lastRaise.position !== heroPos ? lastRaise.position : undefined;
     facingBetBB = Math.max(2, lastRaise.totalBet / bb);
   } else if (raises.length === 3) {
@@ -168,9 +171,10 @@ export function derivePreflopMatrixForView(view: PublicGameView): {
       potSizeBB,
     });
     const vsPart = villainPos ? ` (${villainPos})` : "";
+    const scLabel = isColdFacing3Bet ? "Cold vs 3-Bet" : scenarioPlain[scenario];
     return {
       matrix,
-      spotLabel: `${modeLabel} · ${heroPos} ${scenarioPlain[scenario]}${vsPart} · ${effStackBB}bb`,
+      spotLabel: `${modeLabel} · ${heroPos} ${scLabel}${vsPart} · ${effStackBB}bb`,
     };
   } catch {
     const fallbackPos: Position = view.mode === "1v1" ? "BTN_SB" : "BTN";
@@ -330,8 +334,9 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
   const bb = Math.max(view.bigBlind, 1);
 
   const heroActionLabel =
-    heroAction.amount && (heroAction.action === "BET" || heroAction.action === "RAISE" || heroAction.action === "ALL_IN")
-      ? `${heroAction.action} to $${heroAction.amount} (${(heroAction.amount / bb).toFixed(1)}bb)`
+    heroAction.amount &&
+    (heroAction.action === "BET" || heroAction.action === "RAISE" || heroAction.action === "ALL_IN")
+      ? `${heroAction.action}${heroAction.action === "BET" ? ` $${heroAction.amount}` : ` to $${heroAction.amount}`} (${(heroAction.amount / bb).toFixed(1)}bb)`
       : heroAction.action;
 
   const optimalDollars =
@@ -343,7 +348,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
     grade.optimalSizingBB &&
     grade.optimalSizingBB > 0 &&
     (grade.optimalAction === "BET" || grade.optimalAction === "RAISE")
-      ? `${grade.optimalAction} to $${optimalDollars} (${grade.optimalSizingBB.toFixed(1)}bb)`
+      ? `${grade.optimalAction}${grade.optimalAction === "BET" ? ` $${optimalDollars}` : ` to $${optimalDollars}`} (${(optimalDollars / bb).toFixed(1)}bb)`
       : grade.optimalAction;
 
   return (
@@ -556,7 +561,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
                     {gtoResult.potOdds !== undefined && gtoResult.potOdds > 0 && (
                       <span>Pot Odds: {(gtoResult.potOdds * 100).toFixed(1)}%</span>
                     )}
-                    {!(gtoResult.street === "PREFLOP" && gtoResult.spotId.toLowerCase().includes("rfi")) &&
+                    {!isUnopenedPreflopRfi(gtoResult.street, gtoResult.spotId) &&
                       gtoResult.mdf !== undefined &&
                       gtoResult.mdf < 1 && (
                         <span>MDF: {(gtoResult.mdf * 100).toFixed(1)}%</span>
@@ -590,6 +595,9 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
                     gtoResult.potOdds !== undefined && gtoResult.potOdds > 0
                       ? Math.round(gtoResult.potOdds * 100)
                       : null;
+                  const isUnopenedRfi = isUnopenedPreflopRfi(gtoResult.street, gtoResult.spotId);
+                  const showMdfPct =
+                    !isUnopenedRfi && gtoResult.mdf !== undefined && gtoResult.mdf < 1;
                   const totalPotAfterCall = view.pot + view.toCall;
 
                   return (
@@ -656,9 +664,16 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
                       </p>
 
                       <p>
-                        <strong className="text-slate-100">MDF (Min. Defense Frequency):</strong>{" "}
-                        How often you should continue (call or raise) when facing a bet so your
-                        opponent can&apos;t profitably bluff you with any two cards.
+                        <strong className="text-slate-100">
+                          {showMdfPct
+                            ? `MDF (${(gtoResult.mdf! * 100).toFixed(1)}%):`
+                            : isUnopenedRfi
+                            ? "MDF (N/A — unopened pot):"
+                            : "MDF (Min. Defense Frequency):"}
+                        </strong>{" "}
+                        {isUnopenedRfi
+                          ? "No one has raised yet, so minimum defense thresholds don't apply until you face a bet or raise."
+                          : "How often you should continue (call or raise) when facing a bet so your opponent can't profitably bluff you with any two cards."}
                       </p>
                     </div>
                   );

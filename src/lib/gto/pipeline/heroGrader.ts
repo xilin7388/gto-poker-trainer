@@ -15,7 +15,8 @@ function resolveMatchedAction(
     return heroAction;
   }
 
-  // Equivalent action fallbacks (e.g. LIMP <-> CALL, BET <-> RAISE, ALL_IN <-> RAISE)
+  // Equivalent action fallbacks (only LIMP <-> CALL and BET <-> RAISE;
+  // NEVER cross-map ALL_IN <-> RAISE/BET unless covered, handled by caller!)
   if (heroAction === "LIMP" && (gto.freqs.CALL !== undefined || gto.evByActionBB.CALL !== undefined)) {
     return "CALL";
   }
@@ -27,17 +28,6 @@ function resolveMatchedAction(
   }
   if (heroAction === "RAISE" && (gto.freqs.BET !== undefined || gto.evByActionBB.BET !== undefined)) {
     return "BET";
-  }
-  if (heroAction === "ALL_IN") {
-    if (gto.freqs.RAISE !== undefined || gto.evByActionBB.RAISE !== undefined) {
-      return "RAISE";
-    }
-    if (gto.freqs.BET !== undefined || gto.evByActionBB.BET !== undefined) {
-      return "BET";
-    }
-  }
-  if (heroAction === "RAISE" && (gto.freqs.ALL_IN !== undefined || gto.evByActionBB.ALL_IN !== undefined)) {
-    return "ALL_IN";
   }
 
   return heroAction;
@@ -134,15 +124,19 @@ export function gradeHeroAction(
   } else if (matchedAction === "FOLD") {
     heroEV = 0;
   } else if (
-    (matchedAction === "ALL_IN" || matchedAction === "RAISE" || matchedAction === "BET") &&
+    heroAction.action === "ALL_IN" &&
+    actionFrequency === 0 &&
+    typeof gto.evByActionBB.RAISE === "number" &&
+    (gto.recommendedAction === "RAISE" || gto.recommendedAction === "BET")
+  ) {
+    // Allow sizing check to quantify off-tree over-shove cleanly against primary raise EV
+    heroEV = gto.evByActionBB.RAISE;
+  } else if (
+    (matchedAction === "BET" || matchedAction === "RAISE") &&
+    actionFrequency > 0 &&
     typeof gto.evByActionBB.RAISE === "number"
   ) {
     heroEV = gto.evByActionBB.RAISE;
-  } else if (
-    (matchedAction === "ALL_IN" || matchedAction === "RAISE" || matchedAction === "BET") &&
-    typeof gto.evByActionBB.ALL_IN === "number"
-  ) {
-    heroEV = gto.evByActionBB.ALL_IN;
   } else {
     // Estimate EV penalty from frequency gap when action is absent from tree
     heroEV = bestEV - Math.max(0.25, potBB * 0.08 * (1 - actionFrequency));
@@ -152,13 +146,19 @@ export function gradeHeroAction(
   const sizingTolerance = isBeginner ? 0.25 : 0.15;
   let sizingPenaltyBB = 0;
   let sizingSnappedNote = "";
+  let allInDiffPctPot = 0;
+  const isAggressiveOptimal =
+    gto.recommendedAction === "BET" ||
+    gto.recommendedAction === "RAISE" ||
+    gto.recommendedAction === "ALL_IN";
   const isAllInSizingCheck =
     !isCoveredCallAction &&
     heroAction.action === "ALL_IN" &&
     gto.recommendedAction !== "ALL_IN" &&
     (gto.freqs.ALL_IN ?? 0) < 0.10;
   const isBetOrRaise =
-    heroAction.action === "BET" || heroAction.action === "RAISE";
+    isAggressiveOptimal &&
+    (heroAction.action === "BET" || heroAction.action === "RAISE");
 
   if ((isBetOrRaise || isAllInSizingCheck) && gto.recommendedSizingBB > 0) {
     const effectiveAmount =
@@ -172,6 +172,9 @@ export function gradeHeroAction(
     if (effectiveAmount > 0) {
       const gtoSizingChips = Math.round(gto.recommendedSizingBB * bb);
       const diffPctPot = Math.abs(effectiveAmount - gtoSizingChips) / potChips;
+      if (isAllInSizingCheck) {
+        allInDiffPctPot = diffPctPot;
+      }
 
       if (diffPctPot <= sizingTolerance) {
         // Snaps cleanly within tolerance -> zero penalty
@@ -179,7 +182,7 @@ export function gradeHeroAction(
         if (diffPctPot > 0.02) {
           sizingSnappedNote = ` Sizing snapped within ±${Math.round(sizingTolerance * 100)}% pot of GTO ${gto.recommendedSizingBB.toFixed(1)}bb.`;
         }
-      } else {
+      } else if (isAggressiveOptimal || isAllInSizingCheck) {
         // Mild proportional EV penalty for sizing far off-tree
         const excess = diffPctPot - sizingTolerance;
         sizingPenaltyBB = Math.min(potBB * 0.12, potBB * excess * 0.15);
@@ -190,15 +193,21 @@ export function gradeHeroAction(
 
   const evLossBB = Number(Math.max(0, bestEV - heroEV + sizingPenaltyBB).toFixed(3));
   const evLossPctPot = Number(((evLossBB / potBB) * 100).toFixed(2));
+  const isSevereAllInOverShove = isAllInSizingCheck && allInDiffPctPot >= 1.5;
 
-  // Grade classification: Beginner (5% Mistake / 10% Blunder) vs Pro (GTO Wizard 2.5% / 7.5%)
+  // Grade classification: Beginner (5% Mistake / 10% Blunder + BB floors) vs Pro (GTO Wizard 2.5% / 7.5%)
   let tier: GTOGradeTier;
   if (isBeginner) {
-    if (evLossPctPot >= 10.0 || (evLossBB >= 4.0 && evLossPctPot >= 5.0)) {
+    if (
+      (evLossPctPot >= 10.0 && evLossBB >= 0.75) ||
+      (evLossBB >= 4.0 && evLossPctPot >= 5.0) ||
+      isSevereAllInOverShove
+    ) {
       tier = "BLUNDER";
-    } else if (evLossPctPot >= 5.0) {
-      tier = "MISTAKE";
-    } else if (sizingPenaltyBB > 0 && evLossPctPot >= 3.5) {
+    } else if (
+      (evLossPctPot >= 5.0 && evLossBB >= 0.25) ||
+      (sizingPenaltyBB > 0 && evLossPctPot >= 3.5 && evLossBB >= 0.20)
+    ) {
       tier = "MISTAKE";
     } else {
       tier = "OPTIMAL";
@@ -226,6 +235,8 @@ export function gradeHeroAction(
   const tierSummary =
     tier === "OPTIMAL"
       ? `OPTIMAL (${(actionFrequency * 100).toFixed(0)}% GTO freq, -${evLossBB.toFixed(2)}bb).`
+      : heroAction.action === optimalAction
+      ? `${tier}: Played ${heroAction.action} at off-tree sizing (${(actionFrequency * 100).toFixed(1)}% GTO freq, -${evLossBB.toFixed(2)}bb / -${evLossPctPot.toFixed(1)}% pot).`
       : `${tier}: Played ${heroAction.action} (${(actionFrequency * 100).toFixed(1)}% GTO freq, -${evLossBB.toFixed(2)}bb / -${evLossPctPot.toFixed(1)}% pot) instead of ${optimalAction} (${(optimalFreq * 100).toFixed(0)}%).`;
 
   return {

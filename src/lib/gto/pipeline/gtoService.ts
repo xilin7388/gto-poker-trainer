@@ -65,7 +65,7 @@ function getEffectiveHandStackBB(view: PublicGameView): number {
 function inferPreflopQuery(
   view: PublicGameView,
   heroPos: Position
-): Omit<PreflopQuery, "hand"> {
+): { query: Omit<PreflopQuery, "hand">; isColdFacing3Bet: boolean } {
   const bb = Math.max(view.bigBlind, 1);
   const effectiveStackBB = getEffectiveHandStackBB(view);
   const preflopActions = view.actionHistory.filter((a) => a.street === "PREFLOP");
@@ -84,6 +84,8 @@ function inferPreflopQuery(
   let villainPos: Position | undefined;
   let openSizeBB: number | undefined;
   let facingBetBB: number | undefined;
+
+  let isColdFacing3Bet = false;
 
   if (raises.length === 0) {
     if (heroPos === "BB" && (limps.length > 0 || view.toCall === 0)) {
@@ -126,6 +128,7 @@ function inferPreflopQuery(
   } else if (raises.length === 2) {
     const lastRaise = raises[raises.length - 1];
     const betBB = Math.max(2, lastRaise.totalBet / bb);
+    const heroHasRaised = raises.some((r) => r.playerId === view.viewerPlayerId);
     if (view.mode === "1v1" && heroPos === "BB") {
       // e.g. SB limped -> BB iso-raised -> SB limp-3bet => BB faces 4-bet-level tree
       scenario = "FACING_4BET";
@@ -133,6 +136,7 @@ function inferPreflopQuery(
       facingBetBB = betBB;
     } else {
       scenario = "FACING_3BET";
+      isColdFacing3Bet = view.mode === "6max" && !heroHasRaised;
       villainPos = lastRaise.position !== heroPos ? lastRaise.position : undefined;
       facingBetBB = betBB;
     }
@@ -149,14 +153,17 @@ function inferPreflopQuery(
   }
 
   return {
-    mode: view.mode,
-    heroPos,
-    villainPos,
-    scenario,
-    effectiveStackBB,
-    openSizeBB,
-    facingBetBB,
-    potSizeBB: Math.max(1.5, view.pot / bb),
+    query: {
+      mode: view.mode,
+      heroPos,
+      villainPos,
+      scenario,
+      effectiveStackBB,
+      openSizeBB,
+      facingBetBB,
+      potSizeBB: Math.max(1.5, view.pot / bb),
+    },
+    isColdFacing3Bet,
   };
 }
 
@@ -558,7 +565,7 @@ export function evaluateGTOContext(
   // =========================================================================
   if (view.stage === "PREFLOP") {
     const hand = toCanonicalHand([heroCards[0], heroCards[1]]);
-    const baseQuery = inferPreflopQuery(view, heroPos);
+    const { query: baseQuery, isColdFacing3Bet } = inferPreflopQuery(view, heroPos);
 
     let strategyNode;
     try {
@@ -588,7 +595,33 @@ export function evaluateGTOContext(
       });
     }
 
-    const freqs = mapPreflopFreqsToActionTypes(strategyNode.freqs, view);
+    // Tighten 6-Max Cold vs 3-Bet ranges (Hero hasn't invested yet behind an open + 3-bet)
+    let adjustedPreflopFreqs = strategyNode.freqs;
+    if (isColdFacing3Bet) {
+      const tier1 = new Set(["AA", "KK", "QQ", "AKs", "AKo"]);
+      const tier2 = new Set(["JJ", "TT", "AQs", "AJs", "AQo", "KQs"]);
+      if (!tier1.has(hand)) {
+        const callKeep = tier2.has(hand) ? 0.55 : 0.2;
+        const raiseKeep = tier2.has(hand) ? 0.75 : 0.2;
+        const allInKeep = tier2.has(hand) ? 0.75 : 0.3;
+        const nextCall = (adjustedPreflopFreqs.call ?? 0) * callKeep;
+        const nextRaise = (adjustedPreflopFreqs.raise ?? 0) * raiseKeep;
+        const nextAllIn = (adjustedPreflopFreqs.allIn ?? 0) * allInKeep;
+        const shiftedToFold =
+          ((adjustedPreflopFreqs.call ?? 0) - nextCall) +
+          ((adjustedPreflopFreqs.raise ?? 0) - nextRaise) +
+          ((adjustedPreflopFreqs.allIn ?? 0) - nextAllIn);
+        adjustedPreflopFreqs = {
+          ...adjustedPreflopFreqs,
+          call: nextCall,
+          raise: nextRaise,
+          allIn: nextAllIn,
+          fold: Math.min(1, (adjustedPreflopFreqs.fold ?? 0) + shiftedToFold),
+        };
+      }
+    }
+
+    const freqs = mapPreflopFreqsToActionTypes(adjustedPreflopFreqs, view);
 
     // Map evByActionBB keys from PreflopFrequencies keys to ActionType keys
     const evByActionBB: Partial<Record<ActionType, number>> = {};
@@ -633,13 +666,20 @@ export function evaluateGTOContext(
       2,
       view.players.filter((p) => !p.folded).length
     );
-    const toCallChips = Math.max(view.toCall, 0);
-    const potBeforeBetChips = Math.max(0, view.pot - toCallChips);
+    const rawToCallChips = Math.max(view.toCall, 0);
+    const toCallChips = heroPlayer ? Math.min(rawToCallChips, heroPlayer.stack) : rawToCallChips;
+    const uncalledExcess = Math.max(0, rawToCallChips - toCallChips);
+    const effectivePotChips = Math.max(view.pot - uncalledExcess, bb);
+    const effStackChips = heroPlayer
+      ? Math.min(Math.max(view.effectiveStack, 0), heroPlayer.stack)
+      : Math.max(view.effectiveStack, 0);
+    const effectiveSpr = Number((effStackChips / effectivePotChips).toFixed(2));
+    const potBeforeBetChips = Math.max(0, effectivePotChips - toCallChips);
     const potOdds =
       toCallChips > 0
         ? potBeforeBetChips > 0
           ? calcPotOdds(potBeforeBetChips, toCallChips)
-          : toCallChips / (potChips + toCallChips)
+          : toCallChips / (effectivePotChips + toCallChips)
         : 0;
     const mdf =
       toCallChips > 0
@@ -650,7 +690,22 @@ export function evaluateGTOContext(
           : 0
         : 1;
 
-    const explanation = `Preflop ${view.mode.toUpperCase()} ${heroPos} (${baseQuery.scenario}) with ${hand} at ${baseQuery.effectiveStackBB?.toFixed(0) ?? 100}bb effective: GTO recommends ${recommendedAction} (${((freqs[recommendedAction] ?? 0) * 100).toFixed(0)}%) at ${strategyNode.sizingBB.toFixed(1)}bb sizing.`;
+    const finalSizingBB =
+      recommendedAction === "LIMP"
+        ? 1.0
+        : recommendedAction === "FOLD" || recommendedAction === "CHECK"
+        ? 0
+        : strategyNode.sizingBB;
+    const finalSpotId = isColdFacing3Bet ? `${strategyNode.spotId}_cold` : strategyNode.spotId;
+    const scenarioTag = isColdFacing3Bet ? "Cold vs 3-Bet" : baseQuery.scenario;
+    const sizingSuffix =
+      (recommendedAction === "RAISE" ||
+        recommendedAction === "BET" ||
+        recommendedAction === "ALL_IN") &&
+      finalSizingBB > 0
+        ? ` at ${finalSizingBB.toFixed(1)}bb sizing`
+        : "";
+    const explanation = `Preflop ${view.mode.toUpperCase()} ${heroPos} (${scenarioTag}) with ${hand} at ${baseQuery.effectiveStackBB?.toFixed(0) ?? 100}bb effective: GTO recommends ${recommendedAction} (${((freqs[recommendedAction] ?? 0) * 100).toFixed(0)}%)${sizingSuffix}.`;
 
     const foldPct = Math.round((freqs.FOLD ?? 0) * 100);
     const callPct = Math.round(
@@ -667,10 +722,10 @@ export function evaluateGTOContext(
         raise: evByActionBB.RAISE ?? evByActionBB.ALL_IN ?? 0,
       },
       coachComments: explanation,
-      handStrengthEvaluation: `Preflop ${hand} (${baseQuery.scenario})`,
-      rangeConcept: `${strategyNode.spotId} (${strategyNode.sourceTag})`,
+      handStrengthEvaluation: `Preflop ${hand} (${scenarioTag})`,
+      rangeConcept: `${finalSpotId} (${strategyNode.sourceTag})`,
       macroStats: {
-        spr,
+        spr: effectiveSpr,
         equityAdvantage: "Equal",
         nutAdvantage: "Equal",
         heroRangeEquity: 50,
@@ -680,16 +735,16 @@ export function evaluateGTOContext(
 
     return {
       street: "PREFLOP",
-      spotId: strategyNode.spotId,
+      spotId: finalSpotId,
       recommendedAction,
-      recommendedSizingBB: strategyNode.sizingBB,
+      recommendedSizingBB: finalSizingBB,
       freqs,
       evByActionBB,
       potOdds: Number(potOdds.toFixed(4)),
       mdf: Number(mdf.toFixed(4)),
-      spr,
+      spr: effectiveSpr,
       explanation,
-      sourceTag: strategyNode.sourceTag,
+      sourceTag: isColdFacing3Bet ? `${strategyNode.sourceTag}|cold-vs-3bet` : strategyNode.sourceTag,
       advice,
     };
   }

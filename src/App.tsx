@@ -324,7 +324,7 @@ interface LogEntry {
   actor: string;
   text: string;
   tone: "info" | "action" | "grade" | "win";
-  tier?: GTOGradeTier;
+  tier?: GTOGradeTier | "CLOSE";
 }
 
 // Seat layout coordinates around the oval table (percentages)
@@ -381,31 +381,31 @@ const SEAT_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
 ];
 
 const FELT_CHIP_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
-  { left: "50%", top: "70%" }, // Seat 0: Hero
-  { left: "31%", top: "61%" }, // Seat 1: Bottom-Left
-  { left: "31%", top: "35%" }, // Seat 2: Top-Left
-  { left: "50%", top: "25%" }, // Seat 3: Top-Center
-  { left: "69%", top: "35%" }, // Seat 4: Top-Right
-  { left: "69%", top: "61%" }, // Seat 5: Bottom-Right
+  { left: "50%", top: "72%" }, // Seat 0: Hero (above hole cards/badge, below board)
+  { left: "32%", top: "64%" }, // Seat 1: Bottom-Left
+  { left: "32%", top: "33%" }, // Seat 2: Top-Left
+  { left: "50%", top: "24%" }, // Seat 3: Top-Center
+  { left: "68%", top: "33%" }, // Seat 4: Top-Right
+  { left: "68%", top: "64%" }, // Seat 5: Bottom-Right
 ];
 
 const DEALER_PUCK_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
-  { left: "69%", top: "80%" }, // Seat 0: Hero
-  { left: "31%", top: "70%" }, // Seat 1: Bottom-Left
-  { left: "31%", top: "23%" }, // Seat 2: Top-Left
-  { left: "69%", top: "16%" }, // Seat 3: Top-Center
-  { left: "69%", top: "23%" }, // Seat 4: Top-Right
-  { left: "69%", top: "70%" }, // Seat 5: Bottom-Right
+  { left: "70%", top: "81%" }, // Seat 0: Hero
+  { left: "29%", top: "73%" }, // Seat 1: Bottom-Left
+  { left: "29%", top: "22%" }, // Seat 2: Top-Left
+  { left: "70%", top: "16%" }, // Seat 3: Top-Center
+  { left: "71%", top: "22%" }, // Seat 4: Top-Right
+  { left: "71%", top: "73%" }, // Seat 5: Bottom-Right
 ];
 
 const FELT_CHIP_POSITIONS_1V1_MOBILE: Array<{ left: string; top: string }> = [
-  { left: "50%", top: "69%" }, // Seat 0: Hero
-  { left: "50%", top: "29%" }, // Seat 1: GTO Bot
+  { left: "50%", top: "71%" }, // Seat 0: Hero
+  { left: "50%", top: "26%" }, // Seat 1: GTO Bot
 ];
 
 const DEALER_PUCK_POSITIONS_1V1_MOBILE: Array<{ left: string; top: string }> = [
-  { left: "69%", top: "78%" }, // Seat 0: Hero
-  { left: "31%", top: "22%" }, // Seat 1: GTO Bot
+  { left: "70%", top: "79%" }, // Seat 0: Hero
+  { left: "30%", top: "21%" }, // Seat 1: GTO Bot
 ];
 
 function getSeatActionPill(
@@ -507,6 +507,80 @@ function createFreshTable(
   return startNewHand(initial, seed ?? (Date.now() % 1000000) + 17);
 }
 
+function isCloseAltLine(
+  heroAction: ActionType,
+  grade: HeroActionGrade
+): boolean {
+  return (
+    (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
+    heroAction !== grade.optimalAction &&
+    grade.actionFrequency < 0.05
+  );
+}
+
+function getDisplayPayoutAmount(
+  state: TableState,
+  pay: { playerId: string; amount: number }
+): number {
+  const activeCount = state.players.filter((p) => !p.folded).length;
+  if (state.winnerIds.length === 1 && activeCount === 1) {
+    const winner = state.players.find((p) => p.id === pay.playerId);
+    if (winner) {
+      const maxOtherCommitted = Math.max(
+        0,
+        ...state.players
+          .filter((p) => p.id !== winner.id)
+          .map((p) => p.totalCommitted)
+      );
+      const uncalledExcess = Math.max(0, winner.totalCommitted - maxOtherCommitted);
+      return Math.max(0, pay.amount - uncalledExcess);
+    }
+  }
+  return pay.amount;
+}
+
+function formatWinnerLabel(state: TableState): string {
+  const names = state.winnerIds.map(
+    (id) => state.players.find((p) => p.id === id)?.name ?? id
+  );
+  if (names.length === 0) return "Opponent";
+  if (names.length === 1) {
+    return names[0] === "You" ? "You win!" : `${names[0]} wins!`;
+  }
+  return `${names.join(" & ")} split the pot!`;
+}
+
+function getReadableFinalStage(state: TableState): string {
+  if (state.stage !== "ENDED" && state.stage !== "SHOWDOWN") {
+    return state.stage.charAt(0) + state.stage.slice(1).toLowerCase();
+  }
+  if (state.payouts.some((p) => p.handName)) return "Showdown";
+  if (state.board.length >= 5) return "River";
+  if (state.board.length === 4) return "Turn";
+  if (state.board.length === 3) return "Flop";
+  return "Preflop";
+}
+
+function formatActionWithBB(action: ActionType, amount?: number, bb: number = BIG_BLIND): string {
+  if (amount && amount > 0 && (action === "BET" || action === "RAISE" || action === "ALL_IN")) {
+    const verb = action === "BET" ? `BET $${amount}` : `${action === "ALL_IN" ? "ALL-IN" : "RAISE"} to $${amount}`;
+    return `${verb} (${(amount / bb).toFixed(1)}bb)`;
+  }
+  if (amount && amount > 0 && (action === "CALL" || action === "LIMP")) {
+    return `${action} $${amount} (${(amount / bb).toFixed(1)}bb)`;
+  }
+  return action;
+}
+
+function formatOptimalWithBB(action: ActionType, sizingBB?: number, bb: number = BIG_BLIND): string {
+  if (sizingBB && sizingBB > 0 && (action === "BET" || action === "RAISE" || action === "ALL_IN")) {
+    const dollars = Math.round(sizingBB * bb);
+    const verb = action === "BET" ? `BET $${dollars}` : `${action === "ALL_IN" ? "ALL-IN" : "RAISE"} to $${dollars}`;
+    return `${verb} (${(dollars / bb).toFixed(1)}bb)`;
+  }
+  return action;
+}
+
 function buildPostHandReview(
   state: TableState,
   steps: DecisionStepRecord[]
@@ -526,9 +600,12 @@ function buildPostHandReview(
     steps.length > 0
       ? steps.reduce((sum, s) => sum + s.grade.evLossPctPot, 0) / steps.length
       : 0;
+  const closeAltPenalty = steps.filter((s) =>
+    isCloseAltLine(s.heroAction.action, s.grade)
+  ).length * 4;
   const score = Math.max(
     0,
-    Math.min(100, Math.round(100 - avgEvLossPctPot * 3.5))
+    Math.min(100, Math.round(100 - avgEvLossPctPot * 3.5 - closeAltPenalty))
   );
   const letterGrade =
     score >= 95
@@ -564,16 +641,23 @@ function buildPostHandReview(
   const heroWon = state.winnerIds.includes(HERO_ID);
   const heroPayout = state.payouts
     .filter((p) => p.playerId === HERO_ID)
-    .reduce((s, p) => s + p.amount, 0);
+    .reduce((s, p) => s + getDisplayPayoutAmount(state, p), 0);
+  const finalStageLabel = getReadableFinalStage(state);
+  const bb = Math.max(state.config.bigBlind, 1);
 
   const recapMd = [
     `- **Hand #${state.handNumber}** (${state.config.mode === "6max" ? "6-Max Ring" : "1v1 Heads-Up"} · ${hero?.position ?? "Hero"})`,
     `- **Your Hand**: ${heroHandDisplay} | **Board**: ${boardStr}`,
-    `- **Outcome**: ${heroWon ? `Won $${heroPayout}` : `Winner: ${winnerNames || "Opponent"}`} · Final Stage: \`${state.stage}\` · Total EV Loss: \`-${totalEvLossBB.toFixed(2)} bb\``,
+    `- **Outcome**: ${heroWon ? `Won $${heroPayout}` : `Winner: ${winnerNames || "Opponent"}`} · Final Stage: ${finalStageLabel} · Total EV Loss: \`-${totalEvLossBB.toFixed(2)} bb\``,
   ].join("\n");
 
   const optimalSteps = steps.filter(
-    (s) => s.grade.tier === "OPTIMAL" || s.grade.tier === "INACCURACY"
+    (s) =>
+      (s.grade.tier === "OPTIMAL" || s.grade.tier === "INACCURACY") &&
+      !isCloseAltLine(s.heroAction.action, s.grade)
+  );
+  const closeAltSteps = steps.filter((s) =>
+    isCloseAltLine(s.heroAction.action, s.grade)
   );
   const leakySteps = steps.filter(
     (s) => s.grade.tier !== "OPTIMAL" && s.grade.tier !== "INACCURACY"
@@ -582,35 +666,44 @@ function buildPostHandReview(
   const goodPlayMd =
     optimalSteps.length > 0
       ? optimalSteps
-          .slice(0, 3)
           .map(
             (s) =>
-              `- **${s.stage}**: Played \`${s.heroAction.action}\` (${(
+              `- **${s.stage}**: Played \`${formatActionWithBB(s.heroAction.action, s.heroAction.amount, bb)}\` (${(
                 s.grade.actionFrequency * 100
               ).toFixed(0)}% solver freq, \`-${s.grade.evLossBB.toFixed(2)} bb\`).`
           )
           .join("\n")
+      : steps.length > 0
+      ? "- No optimal plays recorded this hand — review the spots below."
       : "- No Hero decisions were recorded before hand completion.";
 
+  const badAndCloseSteps = [...leakySteps, ...closeAltSteps].sort(
+    (a, b) => b.grade.evLossBB - a.grade.evLossBB
+  );
+
   const badPlayMd =
-    leakySteps.length === 0
+    badAndCloseSteps.length === 0
       ? "- **None**: Zero significant GTO deviations found this hand."
-      : leakySteps
-          .sort((a, b) => b.grade.evLossBB - a.grade.evLossBB)
-          .slice(0, 3)
-          .map(
-            (s) =>
-              `- **${s.stage} (${s.grade.tier})**: Played \`${s.heroAction.action}\` instead of \`${s.grade.optimalAction}\` (\`-${s.grade.evLossBB.toFixed(2)} bb\` / \`-${s.grade.evLossPctPot.toFixed(1)}% pot\`).`
-          )
+      : badAndCloseSteps
+          .map((s) => {
+            const label = isCloseAltLine(s.heroAction.action, s.grade)
+              ? "CLOSE (ALT LINE)"
+              : s.grade.tier;
+            const playedText = formatActionWithBB(s.heroAction.action, s.heroAction.amount, bb);
+            const optText = formatOptimalWithBB(s.grade.optimalAction, s.grade.optimalSizingBB, bb);
+            const detail =
+              s.heroAction.action === s.grade.optimalAction
+                ? `Played \`${playedText}\` at off-tree sizing vs \`${optText}\``
+                : `Played \`${playedText}\` instead of \`${optText}\``;
+            return `- **${s.stage} (${label})**: ${detail} (\`-${s.grade.evLossBB.toFixed(2)} bb\` / \`-${s.grade.evLossPctPot.toFixed(1)}% pot\`).`;
+          })
           .join("\n");
 
-  const worstStep = [...leakySteps].sort(
-    (a, b) => b.grade.evLossBB - a.grade.evLossBB
-  )[0];
+  const worstStep = badAndCloseSteps[0];
 
   const takeawayLines: string[] = [];
 
-  // 1. Cooler / Bad Beat callout: Hero made a strong GTO decision (especially All-In / late street) but lost at showdown
+  // 1. Cooler / Bad Beat callout: Hero made a strong GTO decision (NOT a 0% off-freq alt line!) but lost at showdown
   const lastStep = steps[steps.length - 1];
   const heroWentAllInOrStrongOptimal =
     !heroWon &&
@@ -618,15 +711,18 @@ function buildPostHandReview(
     !hero.folded &&
     lastStep &&
     (lastStep.grade.tier === "OPTIMAL" || lastStep.grade.tier === "INACCURACY") &&
+    !isCloseAltLine(lastStep.heroAction.action, lastStep.grade) &&
     (lastStep.heroAction.action === "ALL_IN" ||
       lastStep.heroAction.action === "CALL" ||
       lastStep.heroAction.action === "BET" ||
       lastStep.heroAction.action === "RAISE");
 
   if (heroWentAllInOrStrongOptimal) {
+    // Only evaluate Hero's hand on the board that existed AT lastStep (never leak river runout into preflop!)
+    const stepBoard = lastStep.publicView.board;
     const heroEval =
-      state.board.length >= 3 && hero.holeCards.length === 2
-        ? evaluate7Cards(hero.holeCards, state.board)
+      stepBoard.length >= 3 && hero.holeCards.length === 2
+        ? evaluate7Cards(hero.holeCards, stepBoard)
         : null;
     const winningHandName = state.payouts.find((p) => p.handName)?.handName;
     const heroHandText = heroEval?.rankName ? ` with **${heroEval.rankName}**` : "";
@@ -641,9 +737,11 @@ function buildPostHandReview(
         : lastStep.heroAction.action === "RAISE"
         ? "raising"
         : "betting";
+    const streetWord =
+      lastStep.stage === "PREFLOP" ? "preflop" : `on the ${lastStep.stage.toLowerCase()}`;
 
     takeawayLines.push(
-      `- **Bad Beat / Cooler (Right Play, Unlucky Result)**: You made the right GTO decision ${actionVerb} on the ${lastStep.stage.toLowerCase()}${heroHandText}, and ${winnerNames || "your opponent"} simply showed up at the very top of their range${villainHandText}. Don't change a winning play because of one bad outcome — over many hands, playing this spot the exact same way makes money against all the worse hands they call with.`
+      `- **Bad Beat / Cooler (Right Play, Unlucky Result)**: You made the right GTO decision ${actionVerb} ${streetWord}${heroHandText}, and ${winnerNames || "your opponent"} simply showed up at the very top of their range${villainHandText}. Don't change a winning play because of one bad outcome — over many hands, playing this spot the exact same way makes money against all the worse hands they call with.`
     );
   }
 
@@ -942,7 +1040,7 @@ export default function App() {
 
   const appendLog = useCallback((entry: Omit<LogEntry, "id">) => {
     setLogs((prev) => [
-      ...prev.slice(-80),
+      ...prev.slice(-79),
       { ...entry, id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}` },
     ]);
   }, []);
@@ -1011,19 +1109,19 @@ export default function App() {
         triggerFlyingChip(actor.seatIndex, decision.amount || 1);
       }
 
-      const amtText =
+      const botAmt =
         decision.action === "BET" ||
         decision.action === "RAISE" ||
         decision.action === "ALL_IN"
-          ? ` to $${decision.totalBet ?? decision.amount}`
+          ? decision.totalBet ?? decision.amount
           : decision.action === "CALL" || decision.action === "LIMP"
-          ? ` $${decision.amount}`
-          : "";
+          ? decision.amount
+          : undefined;
 
       appendLog({
         street: tableState.stage,
         actor: `${actor.name} (${actor.position})`,
-        text: `${decision.action}${amtText}`,
+        text: formatActionWithBB(decision.action, botAmt, BIG_BLIND),
         tone: "action",
       });
     }, delayMs);
@@ -1073,12 +1171,13 @@ export default function App() {
         strictness: gradingMode,
       });
       const rngRoll = Math.floor(Math.random() * 100);
-      const isOffFreqLowLoss =
-        (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
-        heroInput.action !== grade.optimalAction &&
-        grade.actionFrequency < 0.05;
-      const displayTier: GTOGradeTier =
-        grade.tier === "INACCURACY" ? "OPTIMAL" : grade.tier;
+      const isOffFreqLowLoss = isCloseAltLine(heroInput.action, grade);
+      const displayTier: GTOGradeTier | "CLOSE" = isOffFreqLowLoss
+        ? "CLOSE"
+        : grade.tier === "INACCURACY"
+        ? "OPTIMAL"
+        : grade.tier;
+      const logTierText = displayTier === "CLOSE" ? "CLOSE (ALT LINE)" : displayTier;
 
       if (auditGateEnabled) {
         if (soundEnabled) {
@@ -1129,7 +1228,7 @@ export default function App() {
         appendLog({
           street: snapshot.stage,
           actor: `You (${heroPlayer.position})`,
-          text: `${action}${resolvedAmount ? ` to $${resolvedAmount}` : ""} · ${displayTier} (-${grade.evLossBB.toFixed(2)}bb)`,
+          text: `${formatActionWithBB(action, resolvedAmount ?? (action === "CALL" || action === "LIMP" ? legalActions?.callAmount : undefined), BIG_BLIND)} · ${logTierText} (-${grade.evLossBB.toFixed(2)}bb)`,
           tone: "grade",
           tier: displayTier,
         });
@@ -1185,12 +1284,22 @@ export default function App() {
       },
     ]);
 
-    const displayTier: GTOGradeTier =
-      grade.tier === "INACCURACY" ? "OPTIMAL" : grade.tier;
+    const isOffFreqLowLoss = isCloseAltLine(heroAction.action, grade);
+    const displayTier: GTOGradeTier | "CLOSE" = isOffFreqLowLoss
+      ? "CLOSE"
+      : grade.tier === "INACCURACY"
+      ? "OPTIMAL"
+      : grade.tier;
+    const logTierText = displayTier === "CLOSE" ? "CLOSE (ALT LINE)" : displayTier;
+    const logAmt =
+      heroAction.amount ??
+      (heroAction.action === "CALL" || heroAction.action === "LIMP"
+        ? publicView.toCall
+        : undefined);
     appendLog({
       street: tableSnapshot.stage,
       actor: `You (${heroSeat?.position ?? "Hero"})`,
-      text: `${heroAction.action}${heroAction.amount ? ` to $${heroAction.amount}` : ""} · ${displayTier} (-${grade.evLossBB.toFixed(2)}bb)`,
+      text: `${formatActionWithBB(heroAction.action, logAmt, BIG_BLIND)} · ${logTierText} (-${grade.evLossBB.toFixed(2)}bb)`,
       tone: "grade",
       tier: displayTier,
     });
@@ -1397,7 +1506,7 @@ export default function App() {
     ]);
   }, [heroPublicView.viewerHoleCards, heroPublicView.board]);
 
-  // Quick-bet presets (clamped strictly to legal [minTo, maxTo])
+  // Quick-bet presets (strictly accurate labels within legal [minTo, maxTo], never duplicating All-In)
   const quickBetPresets = useMemo(() => {
     if (!legalActions || (!legalActions.canBet && !legalActions.canRaise)) {
       return [];
@@ -1406,33 +1515,58 @@ export default function App() {
       ? legalActions.minBetTo
       : legalActions.minRaiseTo;
     const maxTo = legalActions.maxBetTo;
+    const allInExclude = legalActions.canAllIn ? legalActions.allInTo : -1;
+    const facingBet = tableState.currentBet;
 
-    const raw =
-      tableState.stage === "PREFLOP"
-        ? [
-            { label: "2.5BB", target: Math.round(BIG_BLIND * 2.5) },
-            { label: "3BB", target: Math.round(BIG_BLIND * 3) },
-            { label: "4BB", target: Math.round(BIG_BLIND * 4) },
-          ]
-        : [
-            { label: "33% Pot", target: Math.round(tableState.pot * 0.33) },
-            { label: "50% Pot", target: Math.round(tableState.pot * 0.5) },
-            { label: "75% Pot", target: Math.round(tableState.pot * 0.75) },
-            { label: "Pot", target: Math.round(tableState.pot) },
-          ];
+    let raw: Array<{ label: string; target: number }>;
+    if (tableState.stage === "PREFLOP") {
+      if (facingBet <= BIG_BLIND) {
+        raw = [
+          { label: "2.5BB", target: Math.round(BIG_BLIND * 2.5) },
+          { label: "3BB", target: Math.round(BIG_BLIND * 3) },
+          { label: "4BB", target: Math.round(BIG_BLIND * 4) },
+        ];
+      } else {
+        raw = [
+          { label: "Min", target: minTo },
+          { label: "2.2×", target: Math.round(facingBet * 2.2) },
+          { label: "2.5×", target: Math.round(facingBet * 2.5) },
+          { label: "3×", target: Math.round(facingBet * 3.0) },
+        ];
+      }
+    } else if (legalActions.canBet) {
+      raw = [
+        { label: "33% Pot", target: Math.round(tableState.pot * 0.33) },
+        { label: "50% Pot", target: Math.round(tableState.pot * 0.5) },
+        { label: "75% Pot", target: Math.round(tableState.pot * 0.75) },
+        { label: "Pot", target: Math.round(tableState.pot) },
+      ];
+    } else {
+      const potRaiseTo = Math.round(
+        tableState.currentBet + tableState.pot + legalActions.callAmount
+      );
+      raw = [
+        { label: "Min", target: minTo },
+        { label: "2.5×", target: Math.round(facingBet * 2.5) },
+        { label: "3×", target: Math.round(facingBet * 3.0) },
+        { label: "Pot", target: potRaiseTo },
+      ];
+    }
 
     const seen = new Set<number>();
-    return raw
-      .map((p) => ({
-        label: p.label,
-        target: Math.max(minTo, Math.min(maxTo, p.target)),
-      }))
-      .filter((p) => {
-        if (seen.has(p.target) || p.target > maxTo || p.target < minTo) return false;
-        seen.add(p.target);
-        return true;
-      });
-  }, [legalActions, tableState.stage, tableState.pot]);
+    const filtered = raw.filter((p) => {
+      if (p.target < minTo || p.target > maxTo) return false;
+      if (p.target === allInExclude && p.target !== minTo) return false;
+      if (seen.has(p.target)) return false;
+      seen.add(p.target);
+      return true;
+    });
+
+    if (filtered.length === 0 && minTo <= maxTo && minTo !== allInExclude) {
+      return [{ label: "Min", target: minTo }];
+    }
+    return filtered;
+  }, [legalActions, tableState.stage, tableState.pot, tableState.currentBet]);
 
   const [isMobile, setIsMobile] = useState<boolean>(() =>
     typeof window !== "undefined"
@@ -1972,7 +2106,7 @@ export default function App() {
               <div className="z-10 flex flex-col items-center gap-1.5 sm:gap-2.5 px-2 sm:px-4 text-center">
                 <div className="flex items-center gap-1.5 sm:gap-2">
                   <span className="px-2 sm:px-2.5 py-0.5 rounded-full bg-slate-950/85 border border-emerald-500/40 text-[10px] sm:text-[11px] font-mono font-bold tracking-wider text-emerald-300 uppercase">
-                    {tableState.stage}
+                    {tableState.stage === "ENDED" ? getReadableFinalStage(tableState) : tableState.stage}
                   </span>
                   <span className="px-2.5 sm:px-3 py-0.5 rounded-full bg-slate-950/90 border border-amber-400/40 text-[11px] sm:text-sm font-mono font-bold text-amber-300 shadow flex items-center gap-1 sm:gap-1.5">
                     <Coins className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400" />
@@ -2023,6 +2157,8 @@ export default function App() {
                       const winnerPl = tableState.players.find(
                         (x) => x.id === pay.playerId
                       );
+                      const displayAmt = getDisplayPayoutAmount(tableState, pay);
+                      const isHeroWin = winnerPl?.name === "You";
                       return (
                         <div
                           key={`${pay.playerId}-${idx}`}
@@ -2033,9 +2169,9 @@ export default function App() {
                             <strong className="text-amber-300">
                               {winnerPl?.name ?? pay.playerId}
                             </strong>{" "}
-                            wins{" "}
+                            {isHeroWin ? "win" : "wins"}{" "}
                             <strong className="font-mono text-emerald-300">
-                              +${pay.amount}
+                              +${displayAmt}
                             </strong>
                           </span>
                           {pay.handName && (
@@ -2167,7 +2303,7 @@ export default function App() {
                 ? tableState.payouts.filter((pay) => pay.playerId === p.id)
                 : [];
               const winnerAmount = winnerPayouts.reduce(
-                (sum, pay) => sum + pay.amount,
+                (sum, pay) => sum + getDisplayPayoutAmount(tableState, pay),
                 0
               );
               const winnerHandDesc = winnerPayouts.find(
@@ -2190,7 +2326,7 @@ export default function App() {
                 >
                   {/* Winner Badge OR Current-Street Action Pill */}
                   {isWinner ? (
-                    <div className="px-2 sm:px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 border border-white text-[9px] sm:text-[11px] font-mono font-black tracking-wide shadow-[0_0_18px_rgba(251,191,36,0.85)] whitespace-nowrap">
+                    <div className="mb-0.5 px-2 sm:px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 border border-white text-[9px] sm:text-[11px] font-mono font-black tracking-wide shadow-[0_0_18px_rgba(251,191,36,0.85)] whitespace-nowrap">
                       🏆 WIN{winnerAmount > 0 ? ` +$${winnerAmount}` : ""}
                     </div>
                   ) : (
@@ -2319,14 +2455,7 @@ export default function App() {
                   <div>
                     <div className="text-xs sm:text-sm font-bold text-white">
                       Hand #{tableState.handNumber} Complete —{" "}
-                      {tableState.winnerIds
-                        .map(
-                          (id) =>
-                            tableState.players.find((p) => p.id === id)?.name ??
-                            id
-                        )
-                        .join(", ")}{" "}
-                      wins!
+                      {formatWinnerLabel(tableState)}
                     </div>
                     <div className="text-[11px] sm:text-xs text-slate-400 font-mono">
                       {tableState.payouts
@@ -2334,7 +2463,8 @@ export default function App() {
                           const pl = tableState.players.find(
                             (x) => x.id === pay.playerId
                           );
-                          return `${pl?.name ?? pay.playerId}: +$${pay.amount}${
+                          const displayAmt = getDisplayPayoutAmount(tableState, pay);
+                          return `${pl?.name ?? pay.playerId}: +$${displayAmt}${
                             pay.handName ? ` (${pay.handName})` : ""
                           }`;
                         })
@@ -2399,13 +2529,17 @@ export default function App() {
                     </button>
                   )}
 
-                  {legalActions.canCall && (
+                  {!legalActions.canLimp && legalActions.canCall && (
                     <button
                       type="button"
                       onClick={() => handleHeroActionClick("CALL")}
                       className="px-3.5 py-2 sm:px-5 sm:py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
                     >
-                      Call ${legalActions.callAmount}
+                      {!legalActions.canBet &&
+                      !legalActions.canRaise &&
+                      legalActions.canAllIn
+                        ? `Call All-In ($${legalActions.callAmount})`
+                        : `Call $${legalActions.callAmount}`}
                     </button>
                   )}
 
@@ -2424,17 +2558,23 @@ export default function App() {
                     </button>
                   )}
 
-                  {legalActions.canAllIn && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleHeroActionClick("ALL_IN", legalActions.allInTo)
-                      }
-                      className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
-                    >
-                      All-In (${legalActions.allInTo})
-                    </button>
-                  )}
+                  {legalActions.canAllIn &&
+                    !(
+                      !legalActions.canLimp &&
+                      legalActions.canCall &&
+                      !legalActions.canBet &&
+                      !legalActions.canRaise
+                    ) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleHeroActionClick("ALL_IN", legalActions.allInTo)
+                        }
+                        className="px-3 py-2 sm:px-4 sm:py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs sm:text-sm font-bold text-white shadow transition-colors cursor-pointer"
+                      >
+                        All-In (${legalActions.allInTo})
+                      </button>
+                    )}
                 </div>
 
                 {/* Quick-Bet Presets & Clamped Sizing Slider */}
@@ -2589,34 +2729,91 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className="text-xs font-mono text-slate-300 flex flex-wrap gap-3">
-                    <span>Stage: {activeReplayerStep.stage}</span>
-                    <span>
-                      Hero Played:{" "}
-                      <strong className="text-amber-300">
-                        {activeReplayerStep.heroAction.action}
-                      </strong>
-                    </span>
-                    <span>
-                      Optimal:{" "}
-                      <strong className="text-emerald-300">
-                        {activeReplayerStep.grade.optimalAction}
-                      </strong>
-                    </span>
-                    <span>
-                      Verdict:{" "}
-                      <strong className="text-sky-300">
-                        {activeReplayerStep.grade.tier === "INACCURACY"
-                          ? "OPTIMAL"
-                          : activeReplayerStep.grade.tier}{" "}
-                        (-
-                        {activeReplayerStep.grade.evLossBB.toFixed(2)}bb)
-                      </strong>
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    {activeReplayerStep.grade.explanation}
-                  </p>
+                  {(() => {
+                    const stepBb = Math.max(activeReplayerStep.publicView.bigBlind, 1);
+                    const stepIsClose = isCloseAltLine(
+                      activeReplayerStep.heroAction.action,
+                      activeReplayerStep.grade
+                    );
+                    const stepVerdictLabel = stepIsClose
+                      ? "CLOSE (ALT LINE)"
+                      : activeReplayerStep.grade.tier === "INACCURACY"
+                      ? "OPTIMAL"
+                      : activeReplayerStep.grade.tier;
+                    const stepVerdictColor = stepIsClose
+                      ? "text-sky-300"
+                      : activeReplayerStep.grade.tier === "BLUNDER"
+                      ? "text-rose-300"
+                      : activeReplayerStep.grade.tier === "MISTAKE"
+                      ? "text-amber-300"
+                      : "text-emerald-300";
+                    const stepHandName =
+                      activeReplayerStep.publicView.board.length >= 3 &&
+                      activeReplayerStep.publicView.viewerHoleCards?.length === 2
+                        ? evaluate7Cards(
+                            activeReplayerStep.publicView.viewerHoleCards,
+                            activeReplayerStep.publicView.board
+                          ).rankName
+                        : null;
+                    const stepPlain = buildPlainEnglishCoaching(
+                      activeReplayerStep.publicView,
+                      activeReplayerStep.heroAction,
+                      activeReplayerStep.gtoResult,
+                      activeReplayerStep.grade
+                    );
+                    return (
+                      <>
+                        <div className="text-xs font-mono text-slate-300 flex flex-wrap gap-3">
+                          <span>Stage: {activeReplayerStep.stage}</span>
+                          {stepHandName && (
+                            <span>
+                              Hand:{" "}
+                              <strong className="text-indigo-300">
+                                {stepHandName}
+                              </strong>
+                            </span>
+                          )}
+                          <span>
+                            Hero Played:{" "}
+                            <strong className="text-amber-300">
+                              {formatActionWithBB(
+                                activeReplayerStep.heroAction.action,
+                                activeReplayerStep.heroAction.amount,
+                                stepBb
+                              )}
+                            </strong>
+                          </span>
+                          <span>
+                            Optimal:{" "}
+                            <strong className="text-emerald-300">
+                              {formatOptimalWithBB(
+                                activeReplayerStep.grade.optimalAction,
+                                activeReplayerStep.grade.optimalSizingBB,
+                                stepBb
+                              )}
+                            </strong>
+                          </span>
+                          <span>
+                            Verdict:{" "}
+                            <strong className={stepVerdictColor}>
+                              {stepVerdictLabel} (-
+                              {activeReplayerStep.grade.evLossBB.toFixed(2)}bb)
+                            </strong>
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-200 leading-relaxed">
+                          {stepPlain.headline}
+                          {stepPlain.whyBullets[0] && (
+                            <span className="text-slate-400">
+                              {" "}
+                              {stepPlain.whyBullets[0].title}:{" "}
+                              {stepPlain.whyBullets[0].body}
+                            </span>
+                          )}
+                        </p>
+                      </>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -2631,7 +2828,7 @@ export default function App() {
               Live Action Log
             </h2>
             <span className="text-[10px] font-mono text-slate-500">
-              {logs.length} events
+              {logs.length >= 80 ? `Last ${logs.length} events` : `${logs.length} events`}
             </span>
           </div>
 
@@ -2655,10 +2852,12 @@ export default function App() {
                             ? "text-emerald-400 font-bold"
                             : entry.tier === "BLUNDER"
                             ? "text-rose-400 font-bold"
+                            : entry.tier === "CLOSE"
+                            ? "text-sky-400 font-bold"
                             : "text-amber-400 font-bold"
                         }
                       >
-                        {entry.tier}
+                        {entry.tier === "CLOSE" ? "CLOSE (ALT LINE)" : entry.tier}
                       </span>
                     )}
                   </div>

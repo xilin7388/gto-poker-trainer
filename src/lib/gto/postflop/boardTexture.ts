@@ -85,11 +85,9 @@ export function classifyBoardTexture(board: Card[]): BoardTextureProfile {
     else if (maxSuitCount === 2) suitTexture = "TWO_TONE";
     else suitTexture = "RAINBOW";
   } else {
-    if (maxSuitCount >= 4) suitTexture = "MONOTONE";
-    else if (maxSuitCount >= 3) {
-      // If flop itself was monotone, treat as monotone; else two-tone/flush-completing
-      const flopSuitSame = board[0].suit === board[1].suit && board[1].suit === board[2].suit;
-      suitTexture = flopSuitSame ? "MONOTONE" : "TWO_TONE";
+    if (maxSuitCount >= 3) {
+      // Turn/River with 3+ cards of the same suit means a flush is possible
+      suitTexture = "MONOTONE";
     } else if (maxSuitCount === 2) {
       suitTexture = "TWO_TONE";
     } else {

@@ -283,9 +283,32 @@ function buildResolvedMatrix(query: Omit<PreflopQuery, "hand">): {
       );
       if (alreadyAllIn) {
         sizingBB = Number(effectiveStackBB.toFixed(2));
+      } else if (query.scenario === "FACING_3BET") {
+        // Cap 4-bet multiplier to realistic GTO geometry & taper gently below 90bb
+        const isIp = baseSpot.spotId.toLowerCase().includes("_ip") || baseSpot.heroPos === "BTN" || baseSpot.heroPos === "BTN_SB";
+        const baseMult = isIp ? 2.05 : 2.25;
+        const stackTaper = effectiveStackBB < 90 ? Math.max(0.85, 0.85 + 0.15 * ((effectiveStackBB - 40) / 50)) : 1.0;
+        const maxMult = isIp ? 2.2 : 2.45;
+        const minMult = isIp ? 1.85 : 2.0;
+        const cappedMult = Math.max(minMult, Math.min(maxMult, baseMult * stackTaper));
+        const target = Math.max(actualFacingSize * 2.0, actualFacingSize * cappedMult);
+        // Never recommend a 4-bet larger than 28bb at <=100bb unless facing a huge jam
+        const hardCap = effectiveStackBB <= 100 ? Math.min(effectiveStackBB, Math.max(actualFacingSize * 2.0, 26)) : effectiveStackBB;
+        sizingBB = Number(Math.min(hardCap, Math.max(2, target)).toFixed(2));
+      } else if (query.scenario === "FACING_RFI") {
+        // Softly cap 3-bet multiplier so huge opens (e.g. 5bb+) don't explode linearly
+        const isOop = baseSpot.heroPos === "SB" || baseSpot.heroPos === "BB";
+        const minMult = isOop ? 3.2 : 2.8;
+        const maxMult = isOop ? 3.9 : 3.25;
+        const rawMult = sizingBB / baseSpot.referenceFacingSizeBB;
+        const clampedMult = Math.max(minMult, Math.min(maxMult, rawMult));
+        // Soften further when facing oversized opens (> 4bb)
+        const effectiveMult = actualFacingSize > 4 ? Math.min(clampedMult, isOop ? 3.2 : 2.75) : clampedMult;
+        const target = Math.max(actualFacingSize * 2.0, actualFacingSize * effectiveMult);
+        sizingBB = Number(Math.min(effectiveStackBB, Math.max(2, target)).toFixed(2));
       } else {
-        // Scale counter-raise sizing proportionally to facing bet size
-        const sizeRatio = actualFacingSize / baseSpot.referenceFacingSizeBB;
+        // Scale counter-raise sizing softly & cap multiplier
+        const sizeRatio = Math.min(2.0, actualFacingSize / baseSpot.referenceFacingSizeBB);
         sizingBB = Number(
           Math.min(effectiveStackBB, Math.max(2, sizingBB * sizeRatio)).toFixed(2)
         );

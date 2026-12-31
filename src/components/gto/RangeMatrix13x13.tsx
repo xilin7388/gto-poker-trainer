@@ -294,8 +294,12 @@ function advantageBadgeColor(adv?: "Hero" | "Villain" | "Equal"): string {
   return "text-slate-300 bg-slate-800 border-slate-700";
 }
 
-function explainSPR(spr: number, street: string): string {
-  if (street === "PREFLOP" || spr > 13) {
+export function isUnopenedPreflopRfi(street: string, spotId: string): boolean {
+  return street === "PREFLOP" && /_rfi_/i.test(spotId) && !/facingrfi/i.test(spotId);
+}
+
+function explainSPR(spr: number): string {
+  if (spr > 13) {
     return "Deep stacks relative to the pot — lots of room to play postflop; don't stack off lightly with one pair.";
   }
   if (spr >= 6) {
@@ -315,7 +319,7 @@ function explainPotOdds(potOdds: number | undefined, toCall?: number): string {
 }
 
 function explainMDF(mdf: number | undefined, street: string, spotId: string, toCall?: number): string {
-  const isUnopenedPreflop = street === "PREFLOP" && spotId.toLowerCase().includes("rfi");
+  const isUnopenedPreflop = isUnopenedPreflopRfi(street, spotId);
   if (isUnopenedPreflop) {
     return "Applies when facing a bet or raise — no one has raised yet, so defend thresholds don't apply here.";
   }
@@ -331,7 +335,7 @@ function explainBoardTexture(texture?: string): string {
   }
   const t = texture.toLowerCase();
   if (t.includes("monotone")) {
-    return "All three flop cards share a suit — flushes are already possible, so betting slows down and sizes shrink.";
+    return "Three or more cards share a suit — flushes are already possible, so betting slows down and sizes shrink.";
   }
   if (t.includes("paired")) {
     return "Paired boards are hard to hit — the player with the range advantage can c-bet small frequently.";
@@ -364,8 +368,7 @@ export const MacroStatsPanel: React.FC<MacroStatsPanelProps> = ({
   const nutAdv = gtoResult.nutAdvantage ?? gtoResult.advice?.macroStats?.nutAdvantage ?? "Equal";
   const potOddsPct =
     gtoResult.potOdds !== undefined ? `${(gtoResult.potOdds * 100).toFixed(1)}%` : "0.0%";
-  const isUnopenedPreflop =
-    gtoResult.street === "PREFLOP" && gtoResult.spotId.toLowerCase().includes("rfi");
+  const isUnopenedPreflop = isUnopenedPreflopRfi(gtoResult.street, gtoResult.spotId);
   const mdfDisplay = isUnopenedPreflop
     ? "N/A"
     : gtoResult.mdf !== undefined
@@ -407,7 +410,7 @@ export const MacroStatsPanel: React.FC<MacroStatsPanelProps> = ({
             </div>
           </div>
           <p className="text-[11px] text-slate-400 leading-snug">
-            Effective stack ÷ pot size. {explainSPR(gtoResult.spr, gtoResult.street)}
+            Effective stack ÷ pot size. {explainSPR(gtoResult.spr)}
           </p>
         </div>
 

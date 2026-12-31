@@ -104,15 +104,19 @@ export function solvePostflopSpot(
   options?: PostflopSolverOptions
 ): GTODecisionResult {
   const bb = Math.max(view.bigBlind, 1);
-  const potChips = Math.max(view.pot, bb);
+  const heroPlayer = view.players.find((p) => p.id === view.viewerPlayerId);
+  const rawToCallChips = Math.max(view.toCall, 0);
+  const toCallChips = heroPlayer ? Math.min(rawToCallChips, heroPlayer.stack) : rawToCallChips;
+  const uncalledExcess = Math.max(0, rawToCallChips - toCallChips);
+  const potChips = Math.max(view.pot - uncalledExcess, bb);
   const potBB = potChips / bb;
-  const toCallChips = Math.max(view.toCall, 0);
   const toCallBB = toCallChips / bb;
-  const effStackChips = Math.max(view.effectiveStack, 0);
+  const effStackChips = heroPlayer
+    ? Math.min(Math.max(view.effectiveStack, 0), heroPlayer.stack)
+    : Math.max(view.effectiveStack, 0);
   const spr = Number((effStackChips / potChips).toFixed(2));
 
   const heroCards = view.viewerHoleCards ?? [];
-  const heroPlayer = view.players.find((p) => p.id === view.viewerPlayerId);
   const heroPos: Position = heroPlayer?.position ?? view.viewerPosition ?? "BTN";
   const activePlayersList = view.players.filter((p) => !p.folded);
   const activePlayers = Math.max(activePlayersList.length, 2);
@@ -336,6 +340,23 @@ export function solvePostflopSpot(
     const finalAggAction: ActionType = isAllInBet ? "ALL_IN" : aggAction;
     if (isAllInBet && heroPlayer) {
       recommendedSizingBB = Number(((heroPlayer.currentBet + heroPlayer.stack) / bb).toFixed(2));
+    } else {
+      const minTargetChips =
+        finalAggAction === "BET"
+          ? (view.legalActions?.minBetTo ?? bb)
+          : (view.legalActions?.minRaiseTo ?? Math.max(view.currentBet + bb, bb));
+      const maxTargetChips =
+        view.legalActions?.maxBetTo ??
+        (heroPlayer ? heroPlayer.currentBet + heroPlayer.stack : Number.POSITIVE_INFINITY);
+      const rawTargetChips =
+        finalAggAction === "BET"
+          ? betChips
+          : (heroPlayer?.currentBet ?? 0) + betChips;
+      const clampedTargetChips = Math.min(
+        maxTargetChips,
+        Math.max(minTargetChips, rawTargetChips)
+      );
+      recommendedSizingBB = Number((clampedTargetChips / bb).toFixed(2));
     }
 
     rawFreqs = {
@@ -473,11 +494,15 @@ export function solvePostflopSpot(
       raiseFreq = 0;
     }
 
-    // Target raise sizing: ~2.75x facing bet or geometric/all-in
+    // Target raise sizing: ~2.4x facing bet, clamped strictly inside [minRaiseTo, maxBetTo]
     const facingBetChips = Math.max(view.currentBet, toCallChips);
-    const targetRaiseChips = Math.max(
-      facingBetChips * 2.75,
-      view.legalActions?.minRaiseTo ?? facingBetChips * 2
+    const minRaiseToChips = view.legalActions?.minRaiseTo ?? facingBetChips * 2;
+    const maxBetToChips =
+      view.legalActions?.maxBetTo ??
+      (heroPlayer ? heroPlayer.currentBet + heroPlayer.stack : Number.POSITIVE_INFINITY);
+    const targetRaiseChips = Math.min(
+      maxBetToChips,
+      Math.max(facingBetChips * 2.4, minRaiseToChips)
     );
     const raiseAddedChips = Math.max(0, targetRaiseChips - (heroPlayer?.currentBet ?? 0));
     const isAllInRaise =
@@ -487,13 +512,11 @@ export function solvePostflopSpot(
       (view.legalActions?.canAllIn ?? true);
 
     const aggAction: ActionType = isAllInRaise ? "ALL_IN" : "RAISE";
-    recommendedSizingBB = Number(
-      (
-        (isAllInRaise && heroPlayer
-          ? heroPlayer.currentBet + heroPlayer.stack
-          : targetRaiseChips) / bb
-      ).toFixed(2)
-    );
+    const finalRaiseChips =
+      isAllInRaise && heroPlayer
+        ? heroPlayer.currentBet + heroPlayer.stack
+        : Math.min(maxBetToChips, Math.max(minRaiseToChips, targetRaiseChips));
+    recommendedSizingBB = Number((finalRaiseChips / bb).toFixed(2));
 
     rawFreqs = {
       FOLD: foldFreq,
@@ -649,6 +672,8 @@ export function solvePostflopSpot(
     `Range Adv: ${rangeAdv.equityAdvantage} (${(rangeAdv.heroRangeEquity * 100).toFixed(1)}% vs ${(rangeAdv.villainRangeEquity * 100).toFixed(1)}%), Nut Adv: ${rangeAdv.nutAdvantage}, SPR: ${spr.toFixed(1)} (${sprThreshold}).`,
     toCallChips > 0
       ? `Facing ${toCallBB.toFixed(1)}bb into ${potBB.toFixed(1)}bb (Pot Odds ${(potOdds * 100).toFixed(1)}%, MDF ${(mdf * 100).toFixed(1)}%).`
+      : view.stage === "RIVER"
+      ? `Blocker score ${blockerScore >= 0 ? "+" : ""}${(blockerScore * 100).toFixed(1)}%.`
       : `Baseline c-bet ${(cbetBaseline.cbetFreq * 100).toFixed(0)}%, Blocker score ${blockerScore >= 0 ? "+" : ""}${(blockerScore * 100).toFixed(1)}%.`,
   ].join(" ");
 
