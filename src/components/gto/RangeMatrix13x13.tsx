@@ -210,9 +210,9 @@ export const RangeMatrix13x13: React.FC<RangeMatrix13x13Props> = ({
                 onClick={() => setSelectedHand(hand)}
                 style={{ background: bgGradient }}
                 className={[
-                  "relative flex items-center justify-center rounded-[3px] font-mono font-semibold transition-transform focus:outline-none",
+                  "matrix-cell relative flex items-center justify-center rounded-[3px] font-mono font-semibold transition-transform focus:outline-none",
                   compact ? "h-5 text-[8.5px]" : "h-6 sm:h-7 text-[9px] sm:text-[10px]",
-                  s.foldPct > 85 ? "text-slate-400" : "text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]",
+                  s.foldPct > 85 ? "matrix-cell-fold text-slate-400" : "text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.9)]",
                   isHero
                     ? "ring-2 ring-amber-300 z-20 scale-105 shadow-[0_0_10px_rgba(251,191,36,0.7)]"
                     : isInspected

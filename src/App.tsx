@@ -11,11 +11,13 @@ import {
   Grid3X3,
   HelpCircle,
   History,
+  Moon,
   Play,
   Plus,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal,
+  Sun,
   Volume2,
   VolumeX,
   WifiOff,
@@ -860,9 +862,33 @@ export default function App() {
   const [auditGateEnabled, setAuditGateEnabled] = useState<boolean>(boot.auditGateEnabled);
   const [gradingMode, setGradingMode] = useState<"beginner" | "pro">(boot.gradingMode);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(boot.soundEnabled);
+  const [theme, setTheme] = useState<"dark" | "light">(() => {
+    if (typeof window === "undefined") return "dark";
+    try {
+      return window.localStorage.getItem("gto_poker_theme_v1") === "light"
+        ? "light"
+        : "dark";
+    } catch {
+      return "dark";
+    }
+  });
   const [zoomPct, setZoomPct] = useState<number>(100);
   const [showHowToPlay, setShowHowToPlay] = useState<boolean>(false);
   const [showLiveGtoModal, setShowLiveGtoModal] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.dataset.theme = theme;
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute("content", theme === "light" ? "#ffffff" : "#020617");
+    }
+    try {
+      window.localStorage.setItem("gto_poker_theme_v1", theme);
+    } catch {
+      // ignore storage quota / private mode
+    }
+  }, [theme]);
 
   // Unified Poker Engine State
   const [tableState, setTableState] = useState<TableState>(boot.tableState);
@@ -1640,6 +1666,19 @@ export default function App() {
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              className="p-1.5 rounded-lg bg-slate-900 border border-slate-700 text-amber-300 cursor-pointer"
+              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            >
+              {theme === "dark" ? (
+                <Sun className="w-3.5 h-3.5" />
+              ) : (
+                <Moon className="w-3.5 h-3.5" />
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => setShowLiveGtoModal(true)}
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-indigo-600/20 border border-indigo-500/40 text-[11px] font-semibold text-indigo-300 cursor-pointer"
               title="Range & Stats"
@@ -2051,6 +2090,21 @@ export default function App() {
               </button>
             </div>
 
+            {/* Light / Dark Theme Toggle */}
+            <button
+              type="button"
+              onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+              className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-amber-300 cursor-pointer"
+              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            >
+              {theme === "dark" ? (
+                <Sun className="w-4 h-4" />
+              ) : (
+                <Moon className="w-4 h-4" />
+              )}
+            </button>
+
             {/* Sound Toggle */}
             <button
               type="button"
@@ -2094,13 +2148,24 @@ export default function App() {
           >
             {/* Ambient Felt Texture Oval */}
             <div
-              className="relative w-[88%] h-[82%] sm:w-[92%] sm:h-[78%] rounded-[999px] border-[8px] sm:border-[12px] border-amber-950/90 shadow-[inset_0_0_80px_rgba(0,0,0,0.85),0_20px_60px_rgba(0,0,0,0.8)] flex flex-col items-center justify-center bg-cover bg-center"
+              className={`relative w-[88%] h-[82%] sm:w-[92%] sm:h-[78%] rounded-[999px] border-[8px] sm:border-[12px] flex flex-col items-center justify-center bg-cover bg-center ${
+                theme === "light"
+                  ? "border-amber-900 shadow-[inset_0_0_50px_rgba(0,0,0,0.45),0_12px_32px_rgba(15,23,42,0.18)]"
+                  : "border-amber-950/90 shadow-[inset_0_0_80px_rgba(0,0,0,0.85),0_20px_60px_rgba(0,0,0,0.8)]"
+              }`}
               style={{
-                backgroundImage: `radial-gradient(ellipse at center, rgba(16,85,56,0.72), rgba(6,44,30,0.92)), url(${pokerBg})`,
+                backgroundImage:
+                  theme === "light"
+                    ? `radial-gradient(ellipse at center, rgba(30,122,80,0.88), rgba(20,83,56,0.96)), url(${pokerBg})`
+                    : `radial-gradient(ellipse at center, rgba(16,85,56,0.72), rgba(6,44,30,0.92)), url(${pokerBg})`,
               }}
             >
               {/* Inner rail accent */}
-              <div className="absolute inset-2.5 sm:inset-3 rounded-[999px] border border-amber-400/20 pointer-events-none" />
+              <div
+                className={`absolute inset-2.5 sm:inset-3 rounded-[999px] border pointer-events-none ${
+                  theme === "light" ? "border-amber-100/35" : "border-amber-400/20"
+                }`}
+              />
 
               {/* Center Stage: Street Badge, Pot & Chips, Community Board */}
               <div className="z-10 flex flex-col items-center gap-1.5 sm:gap-2.5 px-2 sm:px-4 text-center">
@@ -2162,7 +2227,7 @@ export default function App() {
                       return (
                         <div
                           key={`${pay.playerId}-${idx}`}
-                          className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-0.5 sm:py-1 rounded-full bg-amber-500/20 border border-amber-400/75 text-[10px] sm:text-xs font-bold text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)] backdrop-blur-sm"
+                          className="winner-pill-felt inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-0.5 sm:py-1 rounded-full bg-amber-500/20 border border-amber-400/75 text-[10px] sm:text-xs font-bold text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)] backdrop-blur-sm"
                         >
                           <span aria-hidden="true">🏆</span>
                           <span>
