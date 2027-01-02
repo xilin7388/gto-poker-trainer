@@ -91,6 +91,7 @@ import pokerBg from "./assets/images/poker_bg_1780290735921.png";
 // Constants & Visual Helpers
 // ============================================================================
 
+const APP_VERSION = "v2.4";
 const HERO_ID = "hero";
 const SMALL_BLIND = 1;
 const BIG_BLIND = 2;
@@ -313,20 +314,6 @@ const FELT_CHIP_POSITIONS_1V1: Array<{ left: string; top: string }> = [
   { left: "50%", top: "27%" }, // Seat 1: GTO Bot
 ];
 
-const DEALER_PUCK_POSITIONS_6MAX: Array<{ left: string; top: string }> = [
-  { left: "61%", top: "79%" }, // Seat 0: Hero
-  { left: "22%", top: "75%" }, // Seat 1: Bottom-Left
-  { left: "23%", top: "21%" }, // Seat 2: Top-Left
-  { left: "60%", top: "19%" }, // Seat 3: Top-Center
-  { left: "77%", top: "21%" }, // Seat 4: Top-Right
-  { left: "78%", top: "75%" }, // Seat 5: Bottom-Right
-];
-
-const DEALER_PUCK_POSITIONS_1V1: Array<{ left: string; top: string }> = [
-  { left: "61%", top: "76%" }, // Seat 0: Hero
-  { left: "39%", top: "24%" }, // Seat 1: GTO Bot
-];
-
 // Portrait-optimized mobile coordinates (< 640px) to prevent edge clipping and center overlaps
 const SEAT_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
   { left: "50%", top: "87%" }, // Seat 0: Hero (bottom center)
@@ -346,23 +333,9 @@ const FELT_CHIP_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
   { left: "68%", top: "64%" }, // Seat 5: Bottom-Right
 ];
 
-const DEALER_PUCK_POSITIONS_6MAX_MOBILE: Array<{ left: string; top: string }> = [
-  { left: "70%", top: "81%" }, // Seat 0: Hero
-  { left: "29%", top: "73%" }, // Seat 1: Bottom-Left
-  { left: "29%", top: "22%" }, // Seat 2: Top-Left
-  { left: "70%", top: "16%" }, // Seat 3: Top-Center
-  { left: "71%", top: "22%" }, // Seat 4: Top-Right
-  { left: "71%", top: "73%" }, // Seat 5: Bottom-Right
-];
-
 const FELT_CHIP_POSITIONS_1V1_MOBILE: Array<{ left: string; top: string }> = [
   { left: "50%", top: "71%" }, // Seat 0: Hero
   { left: "50%", top: "26%" }, // Seat 1: GTO Bot
-];
-
-const DEALER_PUCK_POSITIONS_1V1_MOBILE: Array<{ left: string; top: string }> = [
-  { left: "70%", top: "79%" }, // Seat 0: Hero
-  { left: "30%", top: "21%" }, // Seat 1: GTO Bot
 ];
 
 function getSeatActionPill(
@@ -1747,14 +1720,6 @@ export default function App() {
       : isMobile
       ? FELT_CHIP_POSITIONS_1V1_MOBILE
       : FELT_CHIP_POSITIONS_1V1;
-  const dealerPuckCoords =
-    mode === "6max"
-      ? isMobile
-        ? DEALER_PUCK_POSITIONS_6MAX_MOBILE
-        : DEALER_PUCK_POSITIONS_6MAX
-      : isMobile
-      ? DEALER_PUCK_POSITIONS_1V1_MOBILE
-      : DEALER_PUCK_POSITIONS_1V1;
   const activeReplayerStep = decisionSteps[replayStepIdx] ?? null;
 
   return (
@@ -1774,6 +1739,9 @@ export default function App() {
             </span>
             <span className="text-[10px] font-mono text-slate-400 shrink-0">
               #{tableState.handNumber}
+            </span>
+            <span className="text-[9px] font-mono font-semibold px-1 py-0.5 rounded bg-slate-800/80 text-slate-400 border border-slate-700/70 shrink-0">
+              {APP_VERSION}
             </span>
             {isOffline && (
               <span
@@ -2062,6 +2030,9 @@ export default function App() {
                 <h1 className="text-sm sm:text-base font-display font-bold tracking-tight text-white">
                   GTO Poker Trainer
                 </h1>
+                <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-800 text-slate-300 border border-slate-700">
+                  {APP_VERSION}
+                </span>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                   ${SMALL_BLIND}/${BIG_BLIND} · {stackDepthBB}BB (${stackDepthBB * BIG_BLIND})
                 </span>
@@ -2426,11 +2397,9 @@ export default function App() {
                   );
                 })}
               </AnimatePresence>
-              {/* On-Felt Bet & Blind Chips + Casino Dealer Puck */}
+              {/* On-Felt Bet & Blind Chips */}
               {heroPublicView.players.map((p: PublicPlayerView) => {
                 const chipPos = feltChipCoords[p.seatIndex];
-                const puckPos = dealerPuckCoords[p.seatIndex];
-                const isButton = tableState.buttonSeatIndex === p.seatIndex;
                 const blindTag = getBlindTag(
                   p,
                   tableState.stage,
@@ -2477,23 +2446,6 @@ export default function App() {
                           <span className="text-[10px] sm:text-[11px] font-mono font-bold whitespace-nowrap">
                             {chipLabel}
                           </span>
-                        </div>
-                      </div>
-                    )}
-                    {isButton && puckPos && (
-                      <div
-                        style={{ left: puckPos.left, top: puckPos.top }}
-                        className="absolute -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none"
-                        title="Dealer Button"
-                      >
-                        <div
-                          className="w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 border-amber-400 flex items-center justify-center text-slate-950 font-black text-[10px] sm:text-xs shadow-lg"
-                          style={{
-                            background:
-                              "radial-gradient(circle at 32% 30%, #ffffff 0%, #f8fafc 45%, #cbd5e1 100%)",
-                          }}
-                        >
-                          D
                         </div>
                       </div>
                     )}
@@ -2615,6 +2567,22 @@ export default function App() {
                         : "bg-slate-900/90 border-slate-700",
                     ].join(" ")}
                   >
+                    {tableState.buttonSeatIndex === p.seatIndex && (
+                      <div
+                        title="Dealer Button"
+                        className={`absolute -top-2.5 ${
+                          p.seatIndex === 4 || p.seatIndex === 5
+                            ? "-left-2.5"
+                            : "-right-2.5"
+                        } z-30 w-5 h-5 sm:w-6 sm:h-6 rounded-full border-2 border-amber-400 flex items-center justify-center text-slate-950 font-black text-[9px] sm:text-[11px] shadow-lg pointer-events-none`}
+                        style={{
+                          background:
+                            "radial-gradient(circle at 32% 30%, #ffffff 0%, #f8fafc 45%, #cbd5e1 100%)",
+                        }}
+                      >
+                        D
+                      </div>
+                    )}
                     <div className="flex items-center justify-between gap-1 sm:gap-2 text-[10px] sm:text-xs">
                       <span
                         className={`font-bold truncate ${
