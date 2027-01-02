@@ -2276,10 +2276,16 @@ export default function App() {
                     <span>Pot: ${tableState.pot}</span>
                     <span className="text-amber-300/45">·</span>
                     <span className="text-slate-300 font-semibold">
-                      {(tableState.pot / Math.max(tableState.bigBlind, 1)).toFixed(
-                        tableState.pot % Math.max(tableState.bigBlind, 1) === 0 ? 0 : 1
-                      )}
-                      bb
+                      {(() => {
+                        const rawBb = tableState.config?.bigBlind;
+                        const safeBb =
+                          typeof rawBb === "number" && Number.isFinite(rawBb) && rawBb > 0
+                            ? rawBb
+                            : BIG_BLIND;
+                        const potVal = Number.isFinite(tableState.pot) ? tableState.pot : 0;
+                        const potBB = potVal / safeBb;
+                        return `${potBB.toFixed(potVal % safeBb === 0 ? 0 : 1)}bb`;
+                      })()}
                     </span>
                   </span>
                 </div>
