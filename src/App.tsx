@@ -538,6 +538,40 @@ function formatOptimalWithBB(action: ActionType, sizingBB?: number, bb: number =
   return action;
 }
 
+function getFinalActivePlayerIds(state: TableState): Set<string> {
+  const ids = new Set<string>();
+  if (!state.handOver) return ids;
+
+  for (const p of state.players) {
+    if (!p.folded) ids.add(p.id);
+  }
+  for (const wid of state.winnerIds) {
+    ids.add(wid);
+  }
+
+  if (ids.size <= 1 && state.actionHistory.length > 0) {
+    const lastStage = state.actionHistory[state.actionHistory.length - 1].street;
+    if (lastStage !== "PREFLOP") {
+      for (const a of state.actionHistory) {
+        if (a.street === lastStage) ids.add(a.playerId);
+      }
+    } else {
+      const bb = Math.max(state.config?.bigBlind ?? BIG_BLIND, 1);
+      for (const p of state.players) {
+        if (p.totalCommitted > bb) ids.add(p.id);
+      }
+      for (let i = state.actionHistory.length - 1; i >= 0; i--) {
+        if (state.actionHistory[i].action === "FOLD") {
+          ids.add(state.actionHistory[i].playerId);
+          break;
+        }
+      }
+    }
+  }
+
+  return ids;
+}
+
 function buildPostHandReview(
   state: TableState,
   steps: DecisionStepRecord[]
@@ -621,28 +655,33 @@ function buildPostHandReview(
       : winningBotCardsStr
     : null;
 
-  // Showdown opponents (when Hero wins at showdown, show what they held too!)
+  // Final active opponents (showdown players + last active opponent(s) on fold-wins)
+  const finalActiveIds = getFinalActivePlayerIds(state);
   const isShowdownHand = state.payouts.some((pay) => Boolean(pay.handName));
-  const showdownOpponents =
-    heroWon && isShowdownHand
-      ? state.players
-          .filter((p) => p.id !== HERO_ID && !p.folded && p.holeCards.length === 2)
-          .map((p) => {
-            const cardsStr = p.holeCards.map(formatCardEmoji).join(" ");
-            const evalRes =
-              state.board.length >= 3
-                ? evaluate7Cards(p.holeCards, state.board)
-                : null;
-            return {
-              player: p,
-              cardsStr,
-              evalRes,
-              display: evalRes
-                ? `${cardsStr} (**${evalRes.rankName}**)`
-                : cardsStr,
-            };
-          })
-      : [];
+  const showdownOpponents = heroWon
+    ? state.players
+        .filter(
+          (p) =>
+            p.id !== HERO_ID &&
+            finalActiveIds.has(p.id) &&
+            p.holeCards.length === 2
+        )
+        .map((p) => {
+          const cardsStr = p.holeCards.map(formatCardEmoji).join(" ");
+          const evalRes =
+            state.board.length >= 3
+              ? evaluate7Cards(p.holeCards, state.board)
+              : null;
+          return {
+            player: p,
+            cardsStr,
+            evalRes,
+            display: evalRes
+              ? `${cardsStr} (**${evalRes.rankName}**)`
+              : cardsStr,
+          };
+        })
+    : [];
 
   const recapLines = [
     `- **Hand #${state.handNumber}** (${state.config.mode === "6max" ? "6-Max Ring" : "1v1 Heads-Up"} · ${hero?.position ?? "Hero"})`,
@@ -657,7 +696,7 @@ function buildPostHandReview(
       .map((o) => `**${o.player.name}** held ${o.display}`)
       .join("; ");
     recapLines.push(
-      `- **Opponent Showdown ${showdownOpponents.length > 1 ? "Hands" : "Hand"}**: ${oppSummary}`
+      `- **Opponent ${isShowdownHand ? "Showdown " : ""}${showdownOpponents.length > 1 ? "Hands" : "Hand"}**: ${oppSummary}`
     );
   }
   recapLines.push(
@@ -802,7 +841,9 @@ function buildPostHandReview(
       .join(" · ");
     takeawayLines.push(
       `- **Opponent Reveal (${oppListText})**: ${
-        oppWasBluff
+        !isShowdownHand
+          ? "Your pressure forced a fold from the final active opponent. Seeing what hands they give up helps you gauge fold equity in this spot."
+          : oppWasBluff
           ? "You picked off a bluff / missed draw at showdown! Staying disciplined with your bluff-catchers keeps opponents from running over you."
           : "You extracted value against a worse made hand at showdown. Seeing what hands opponents call down with helps calibrate your value-betting range."
       }`
@@ -2475,14 +2516,19 @@ export default function App() {
             </div>
 
             {/* Player Seats Positioned Around Table */}
-            {heroPublicView.players.map((p: PublicPlayerView) => {
+            {(() => {
+              const finalActiveIds = tableState.handOver
+                ? getFinalActivePlayerIds(tableState)
+                : new Set<string>();
+              return heroPublicView.players.map((p: PublicPlayerView) => {
               const coord = seatCoords[p.seatIndex] ?? { left: "50%", top: "50%" };
               const isActive =
                 !tableState.handOver &&
                 tableState.activePlayerIndex === p.seatIndex;
               const isWinner =
                 tableState.handOver && tableState.winnerIds.includes(p.id);
-              const dimNonWinner = tableState.handOver && !isWinner;
+              const isFinalActive = tableState.handOver && finalActiveIds.has(p.id);
+              const dimNonWinner = tableState.handOver && !isWinner && !isFinalActive;
               const winnerPayouts = isWinner
                 ? tableState.payouts.filter((pay) => pay.playerId === p.id)
                 : [];
@@ -2496,7 +2542,7 @@ export default function App() {
               const revealedCards =
                 p.holeCards && p.holeCards.length === 2
                   ? p.holeCards
-                  : isWinner
+                  : isFinalActive
                   ? tableState.players.find((pl) => pl.id === p.id)?.holeCards ?? null
                   : null;
               const showCards = Boolean(revealedCards && revealedCards.length === 2);
@@ -2631,7 +2677,8 @@ export default function App() {
                   </div>
                 </div>
               );
-            })}
+            });
+            })()}
           </div>
 
           {/* ============================================================== */}
@@ -2662,28 +2709,28 @@ export default function App() {
                             pay.handName ? ` (${pay.handName})` : ""
                           }`;
                         });
+                        const finalActiveIds = getFinalActivePlayerIds(tableState);
                         const isShowdown = tableState.payouts.some((p) =>
                           Boolean(p.handName)
                         );
-                        if (isShowdown && tableState.winnerIds.includes(HERO_ID)) {
-                          const beaten = tableState.players
-                            .filter(
-                              (p) =>
-                                p.id !== HERO_ID &&
-                                !p.folded &&
-                                !tableState.winnerIds.includes(p.id) &&
-                                p.holeCards.length === 2
-                            )
-                            .map((p) => {
-                              const cards = p.holeCards.map(formatCardEmoji).join(" ");
-                              const handNm =
-                                tableState.board.length >= 3
-                                  ? ` (${evaluate7Cards(p.holeCards, tableState.board).rankName})`
-                                  : "";
-                              return `Beat ${p.name} [${cards}]${handNm}`;
-                            });
-                          payoutParts.push(...beaten);
-                        }
+                        const otherFinalActive = tableState.players
+                          .filter(
+                            (p) =>
+                              p.id !== HERO_ID &&
+                              finalActiveIds.has(p.id) &&
+                              !tableState.winnerIds.includes(p.id) &&
+                              p.holeCards.length === 2
+                          )
+                          .map((p) => {
+                            const cards = p.holeCards.map(formatCardEmoji).join(" ");
+                            const handNm =
+                              tableState.board.length >= 3
+                                ? ` (${evaluate7Cards(p.holeCards, tableState.board).rankName})`
+                                : "";
+                            const prefix = isShowdown ? "Beat" : "Folded";
+                            return `${prefix} ${p.name} [${cards}]${handNm}`;
+                          });
+                        payoutParts.push(...otherFinalActive);
                         return payoutParts.join(" · ");
                       })()}
                     </div>
@@ -3070,7 +3117,7 @@ export default function App() {
                 Hand #{tableState.handNumber} started. Waiting for actions…
               </div>
             ) : (
-              logs.map((entry) => {
+              [...logs].reverse().map((entry) => {
                 const canRewindHere =
                   entry.stepIndex !== undefined &&
                   Boolean(decisionSteps[entry.stepIndex]);
