@@ -2375,39 +2375,26 @@ export default function App() {
                         (x) => x.id === pay.playerId
                       );
                       const displayAmt = getDisplayPayoutAmount(tableState, pay);
-                      const isHeroWin = winnerPl?.name === "You";
-                      const winnerCardsText =
-                        !isHeroWin && winnerPl && winnerPl.holeCards.length === 2
-                          ? winnerPl.holeCards.map(formatCardEmoji).join(" ")
-                          : null;
+                      const shortHandName = pay.handName
+                        ? pay.handName.split(",")[0]
+                        : null;
                       return (
                         <div
                           key={`${pay.playerId}-${idx}`}
-                          className="winner-pill-felt inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3.5 py-0.5 sm:py-1 rounded-full bg-amber-500/20 border border-amber-400/75 text-[10px] sm:text-xs font-bold text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)] backdrop-blur-sm"
+                          className="winner-pill-felt inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full bg-amber-500/20 border border-amber-400/75 text-[10px] sm:text-xs font-bold text-amber-200 shadow-[0_0_20px_rgba(251,191,36,0.35)] backdrop-blur-sm whitespace-nowrap"
                         >
                           <span aria-hidden="true">🏆</span>
-                          <span>
-                            <strong className="text-amber-300">
-                              {winnerPl?.name ?? pay.playerId}
-                            </strong>{" "}
-                            {isHeroWin ? "win" : "wins"}{" "}
-                            <strong className="font-mono text-emerald-300">
-                              +${displayAmt}
-                            </strong>
-                          </span>
-                          {winnerCardsText && (
-                            <>
-                              <span className="text-amber-300/60">·</span>
-                              <span className="font-mono text-white">
-                                {winnerCardsText}
-                              </span>
-                            </>
-                          )}
-                          {pay.handName && (
+                          <strong className="text-amber-300">
+                            {winnerPl?.name ?? pay.playerId}
+                          </strong>
+                          <strong className="font-mono text-emerald-300">
+                            +${displayAmt}
+                          </strong>
+                          {shortHandName && (
                             <>
                               <span className="text-amber-300/60">·</span>
                               <span className="text-amber-100 font-semibold">
-                                {pay.handName}
+                                {shortHandName}
                               </span>
                             </>
                           )}
@@ -2899,74 +2886,135 @@ export default function App() {
           {/* POST-HAND PERFORMANCE REVIEW & STEP-BY-STEP REPLAYER           */}
           {/* ============================================================== */}
           {tableState.handOver && postHandReview && (
-            <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4 shadow-2xl">
-              {/* Review Header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-3">
-                <div>
-                  <h2 className="text-base sm:text-lg font-display font-bold text-white flex items-center gap-2">
-                    <BarChart3 className="w-5 h-5 text-emerald-400" />
-                    Post-Hand GTO Performance Review
-                  </h2>
-                  <p className="text-xs text-slate-400">
-                    Computed 100% client-side from solver action frequencies &amp; Nash EV loss
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-right font-mono">
-                    <div className="text-xs text-slate-400">GTO Accuracy</div>
-                    <div className="text-xl font-bold text-emerald-400">
+            <div className="bg-slate-900/95 border border-slate-800 rounded-2xl p-3.5 sm:p-4 space-y-3 shadow-2xl">
+              {/* Compact Review Header */}
+              <div className="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+                <h2 className="text-sm sm:text-base font-display font-bold text-white flex items-center gap-2">
+                  <BarChart3 className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 shrink-0" />
+                  Post-Hand GTO Review
+                </h2>
+                <div className="flex items-center gap-2.5">
+                  <div className="text-right font-mono leading-tight">
+                    <div className="text-[10px] text-slate-400">
+                      EV: -{postHandReview.totalEvLossBB.toFixed(2)}bb
+                    </div>
+                    <div className="text-sm sm:text-base font-bold text-emerald-400">
                       {postHandReview.score}/100
                     </div>
                   </div>
-                  <div className="w-11 h-11 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center font-display font-black text-xl text-emerald-300">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-400/50 flex items-center justify-center font-display font-black text-lg text-emerald-300">
                     {postHandReview.letterGrade}
                   </div>
                 </div>
               </div>
 
-              {/* 4 Markdown Review Cards */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div className="bg-white rounded-xl p-3.5 border border-slate-200">
-                  <div className="text-xs font-bold uppercase tracking-wider text-indigo-600 mb-1.5">
-                    Recap
-                  </div>
-                  <MarkdownRenderer content={postHandReview.recapMd} />
+              {/* 1. GTO Takeaway (highest value first, no scrolling past recap/empty cards) */}
+              <div className="bg-white rounded-xl p-3 border border-slate-200">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-amber-600 mb-1">
+                  GTO Takeaway
                 </div>
-                <div className="bg-white rounded-xl p-3.5 border border-slate-200">
-                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-600 mb-1.5">
-                    Good Play
-                  </div>
-                  <MarkdownRenderer content={postHandReview.goodPlayMd} />
-                </div>
-                <div className="bg-white rounded-xl p-3.5 border border-slate-200">
-                  <div className="text-xs font-bold uppercase tracking-wider text-rose-600 mb-1.5">
-                    Bad Play
-                  </div>
-                  <MarkdownRenderer content={postHandReview.badPlayMd} />
-                </div>
-                <div className="bg-white rounded-xl p-3.5 border border-slate-200">
-                  <div className="text-xs font-bold uppercase tracking-wider text-amber-600 mb-1.5">
-                    GTO Takeaway
-                  </div>
-                  <MarkdownRenderer content={postHandReview.takeawayMd} />
-                </div>
+                <MarkdownRenderer content={postHandReview.takeawayMd} />
               </div>
 
-              {/* Step-by-Step Audit Replayer with Time-Travel Retry */}
+              {/* 2. Unified Street-by-Street Moves (merges Good Play + Bad Play, click to inspect) */}
+              {decisionSteps.length > 0 && (
+                <div className="bg-white rounded-xl p-3 border border-slate-200 space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-600">
+                      Your Moves ({decisionSteps.length})
+                    </span>
+                    <span className="text-[10px] text-slate-500">
+                      Tap a street to inspect or retry
+                    </span>
+                  </div>
+                  <div className="space-y-1">
+                    {decisionSteps.map((s, idx) => {
+                      const sBb = Math.max(s.publicView.bigBlind, 1);
+                      const sClose = isCloseAltLine(s.heroAction.action, s.grade);
+                      const isOpt =
+                        (s.grade.tier === "OPTIMAL" || s.grade.tier === "INACCURACY") &&
+                        !sClose;
+                      const badgeCls = isOpt
+                        ? "bg-emerald-500/15 text-emerald-700 border-emerald-500/30"
+                        : sClose
+                        ? "bg-sky-500/15 text-sky-700 border-sky-500/30"
+                        : s.grade.tier === "BLUNDER"
+                        ? "bg-rose-500/15 text-rose-700 border-rose-500/30"
+                        : "bg-amber-500/15 text-amber-700 border-amber-500/30";
+                      const badgeTxt = isOpt
+                        ? "OPTIMAL"
+                        : sClose
+                        ? "CLOSE"
+                        : s.grade.tier;
+                      const playedStr = formatActionWithBB(
+                        s.heroAction.action,
+                        s.heroAction.amount,
+                        sBb
+                      );
+                      const optStr = formatOptimalWithBB(
+                        s.grade.optimalAction,
+                        s.grade.optimalSizingBB,
+                        sBb
+                      );
+                      const showOptDiff = !isOpt && playedStr !== optStr;
+                      const isSelected = idx === replayStepIdx;
+                      return (
+                        <button
+                          key={s.stepIndex}
+                          type="button"
+                          onClick={() => setReplayStepIdx(idx)}
+                          className={`w-full text-left flex flex-wrap items-center justify-between gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs transition-colors cursor-pointer ${
+                            isSelected
+                              ? "bg-indigo-50 border-indigo-400"
+                              : "bg-slate-50/70 border-slate-200 hover:bg-slate-100/80"
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="font-mono font-bold text-[10px] text-slate-500 w-14 shrink-0">
+                              {s.stage}
+                            </span>
+                            <span className="font-mono font-semibold text-slate-900">
+                              {playedStr}
+                            </span>
+                            {showOptDiff && (
+                              <span className="text-[11px] text-slate-500 font-mono">
+                                → {optStr}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 font-mono text-[10px]">
+                            <span className="text-slate-500">
+                              {(s.grade.actionFrequency * 100).toFixed(0)}%
+                            </span>
+                            {s.grade.evLossBB > 0 && (
+                              <span className="text-rose-600 font-semibold">
+                                -{s.grade.evLossBB.toFixed(2)}bb
+                              </span>
+                            )}
+                            <span
+                              className={`px-1.5 py-0.5 rounded border font-bold ${badgeCls}`}
+                            >
+                              {badgeTxt}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* 3. Compact Step-by-Step Replayer & Retry */}
               {decisionSteps.length > 0 && activeReplayerStep && (
-                <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3.5 space-y-3">
+                <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-200">
-                        <History className="w-4 h-4 text-indigo-400" />
-                        Hand Review Replayer (Decision {replayStepIdx + 1} of{" "}
-                        {decisionSteps.length})
-                      </div>
-                      <p className="text-[11px] text-slate-400 mt-0.5">
-                        Use arrows to browse your moves, or rewind the hand to try a different play.
-                      </p>
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                      <History className="w-3.5 h-3.5 text-indigo-400" />
+                      <span>
+                        {activeReplayerStep.stage} ({replayStepIdx + 1}/{decisionSteps.length})
+                      </span>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1.5">
                       <button
                         type="button"
                         disabled={replayStepIdx <= 0}
@@ -2974,7 +3022,7 @@ export default function App() {
                         className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
                         title="Previous Decision"
                       >
-                        <ChevronLeft className="w-4 h-4" />
+                        <ChevronLeft className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
@@ -2987,12 +3035,12 @@ export default function App() {
                         className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 cursor-pointer"
                         title="Next Decision"
                       >
-                        <ChevronRight className="w-4 h-4" />
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                       <button
                         type="button"
                         onClick={() => handleRedoFromStep(replayStepIdx)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold text-white transition-colors cursor-pointer"
                         title="Rewind the table back to this exact decision so you can play a different move"
                       >
                         <RotateCcw className="w-3.5 h-3.5" />
@@ -3009,9 +3057,13 @@ export default function App() {
                       activeReplayerStep.heroAction.action,
                       activeReplayerStep.grade
                     );
+                    const stepIsOpt =
+                      (activeReplayerStep.grade.tier === "OPTIMAL" ||
+                        activeReplayerStep.grade.tier === "INACCURACY") &&
+                      !stepIsClose;
                     const stepVerdictLabel = stepIsClose
                       ? "CLOSE (ALT LINE)"
-                      : activeReplayerStep.grade.tier === "INACCURACY"
+                      : stepIsOpt
                       ? "OPTIMAL"
                       : activeReplayerStep.grade.tier;
                     const stepVerdictColor = stepIsClose
@@ -3021,14 +3073,16 @@ export default function App() {
                       : activeReplayerStep.grade.tier === "MISTAKE"
                       ? "text-amber-300"
                       : "text-emerald-300";
-                    const stepHandName =
-                      activeReplayerStep.publicView.board.length >= 3 &&
-                      activeReplayerStep.publicView.viewerHoleCards?.length === 2
-                        ? evaluate7Cards(
-                            activeReplayerStep.publicView.viewerHoleCards,
-                            activeReplayerStep.publicView.board
-                          ).rankName
-                        : null;
+                    const playedStr = formatActionWithBB(
+                      activeReplayerStep.heroAction.action,
+                      activeReplayerStep.heroAction.amount,
+                      stepBb
+                    );
+                    const optStr = formatOptimalWithBB(
+                      activeReplayerStep.grade.optimalAction,
+                      activeReplayerStep.grade.optimalSizingBB,
+                      stepBb
+                    );
                     const stepPlain = buildPlainEnglishCoaching(
                       activeReplayerStep.publicView,
                       activeReplayerStep.heroAction,
@@ -3037,50 +3091,29 @@ export default function App() {
                     );
                     return (
                       <>
-                        <div className="text-xs font-mono text-slate-300 flex flex-wrap gap-3">
-                          <span>Stage: {activeReplayerStep.stage}</span>
-                          {stepHandName && (
-                            <span>
-                              Hand:{" "}
-                              <strong className="text-indigo-300">
-                                {stepHandName}
-                              </strong>
-                            </span>
-                          )}
+                        <div className="text-[11px] font-mono text-slate-300 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <strong className={stepVerdictColor}>
+                            {stepVerdictLabel}
+                            {activeReplayerStep.grade.evLossBB > 0
+                              ? ` (-${activeReplayerStep.grade.evLossBB.toFixed(2)}bb)`
+                              : ""}
+                          </strong>
+                          <span className="text-slate-600">·</span>
                           <span>
-                            Hero Played:{" "}
-                            <strong className="text-amber-300">
-                              {formatActionWithBB(
-                                activeReplayerStep.heroAction.action,
-                                activeReplayerStep.heroAction.amount,
-                                stepBb
-                              )}
-                            </strong>
-                          </span>
-                          <span>
-                            Optimal:{" "}
-                            <strong className="text-emerald-300">
-                              {formatOptimalWithBB(
-                                activeReplayerStep.grade.optimalAction,
-                                activeReplayerStep.grade.optimalSizingBB,
-                                stepBb
-                              )}
-                            </strong>
-                          </span>
-                          <span>
-                            Verdict:{" "}
-                            <strong className={stepVerdictColor}>
-                              {stepVerdictLabel} (-
-                              {activeReplayerStep.grade.evLossBB.toFixed(2)}bb)
-                            </strong>
+                            Played <strong className="text-amber-300">{playedStr}</strong>
+                            {playedStr !== optStr && (
+                              <>
+                                {" "}
+                                → GTO <strong className="text-emerald-300">{optStr}</strong>
+                              </>
+                            )}
                           </span>
                         </div>
                         <p className="text-xs text-slate-200 leading-relaxed">
                           {stepPlain.headline}
-                          {stepPlain.whyBullets[0] && (
+                          {!stepIsOpt && stepPlain.whyBullets[0] && (
                             <span className="text-slate-400">
                               {" "}
-                              {stepPlain.whyBullets[0].title}:{" "}
                               {stepPlain.whyBullets[0].body}
                             </span>
                           )}

@@ -733,41 +733,32 @@ function buildPostflopCoaching(
     });
   }
 
-  // 1. Explicit Made-Hand & Value/All-In Reasoning (especially for Straight/Flush/Two Pair+)
+  // 1. Explicit Made-Hand & Value/All-In Reasoning (concise — title already names the made hand)
   if (madeHandDesc && isStrongMadeHand) {
-    const madePhrase = withIndefiniteArticle(madeHandDesc);
     if (optimal === "ALL_IN") {
       whyBullets.push({
         title: `Strong made hand — ${madeHandDesc}`,
-        body: `You hold ${madePhrase}${
-          heroPos ? ` from ${heroPos}` : ""
-        } at a low SPR (${gtoResult.spr.toFixed(1)}). ${
-          isRiver
-            ? "With no cards left to come, shoving all-in extracts maximum value from Villain's worse hands (two pair, sets, strong top pairs, and lower straights) instead of making a partial raise that commits your stack awkwardly."
-            : "With stacks shallow relative to the pot, moving all-in maximizes value and denies equity cleanly."
-        }`,
+        body: isRiver
+          ? `At ${gtoResult.spr.toFixed(1)} SPR with no cards left, shoving extracts maximum value from worse two pairs, sets, and top pairs instead of leaving awkward chips behind.`
+          : `At ${gtoResult.spr.toFixed(1)} SPR, moving all-in maximizes value and denies equity cleanly.`,
       });
     } else if (optimal === "BET" || optimal === "RAISE") {
       whyBullets.push({
         title: `Strong made hand — ${madeHandDesc}`,
-        body: `You hold ${madePhrase}${
-          heroPos ? ` from ${heroPos}` : ""
-        }. ${
-          isRiver
-            ? "On the river, strong made hands bet or raise for thin-to-thick value against Villain's bluff-catchers and weaker two-pair/top-pair holdings."
-            : "Betting/raising builds the pot for value while charging Villain's draws and weaker pairs."
-        }`,
+        body: isRiver
+          ? "Bet or raise for value against Villain's bluff-catchers and weaker pairs."
+          : "Bet or raise for value while charging Villain's draws and weaker pairs.",
       });
     } else if (optimal === "CALL") {
       whyBullets.push({
         title: `Made hand — ${madeHandDesc}`,
-        body: `You hold ${madePhrase}, which is strong enough to continue as a profitable call while keeping Villain's bluffs in their range.`,
+        body: "Strong enough to call profitably while keeping Villain's bluffs in their range.",
       });
     }
   } else if (madeHandDesc && isRiver) {
     whyBullets.push({
-      title: `Your river hand — ${madeHandDesc}`,
-      body: `With ${madeHandDesc} and no cards left to come, your river decision comes down to whether you beat enough of Villain's value/bluff range to bet for value, bluff-catch, or fold.`,
+      title: `River hand — ${madeHandDesc}`,
+      body: "With no cards left to come, weigh whether you beat enough of Villain's range to bet for value, bluff-catch, or fold.",
     });
   }
 
