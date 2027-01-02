@@ -679,7 +679,11 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
                             The takeaway ({eqPct}% {eqPct >= potOddsPct ? "≥" : "<"} {potOddsPct}%):
                           </strong>{" "}
                           {eqPct >= potOddsPct
-                            ? `You only need to win ${potOddsPct}% of the time to break even, and you actually win ${eqPct}% of the time. That's a mathematical edge — folding leaves money on the table, so continuing makes money in the long run.`
+                            ? grade.optimalAction === "FOLD"
+                              ? `Your raw equity (${eqPct}%) is right near the ${potOddsPct}% break-even mark, but out-of-position equity realization and reverse implied odds make calling lose money in practice — folding is still the cleaner play.`
+                              : `You only need to win ${potOddsPct}% of the time to break even, and you actually win ${eqPct}% of the time. That's a mathematical edge — continuing makes money in the long run.`
+                            : gtoResult.street === "RIVER"
+                            ? `You need to win ${potOddsPct}% of the time to break even, but your hand only wins about ${eqPct}% against Villain's range — with no cards left to come, calling loses money.`
                             : `You need to win ${potOddsPct}% of the time to break even, but your hand only wins about ${eqPct}% against Villain's range — calling loses money unless you have strong implied odds to win extra chips on later streets.`}
                         </p>
                       )}

@@ -668,4 +668,99 @@ describe("1,000-Hand Headless Fuzz & GTO Invariant Simulation (500 6-Max + 500 1
     const coaching = buildPlainEnglishCoaching(sbView, limpInput, gto, grade);
     expect(coaching.headline).not.toContain("multiway pot");
   });
+
+  it("All-Action Messaging & EV Consistency Audit: zero badge/headline/EV contradictions across 160 hands (Beginner & Pro)", () => {
+    const stacks = [100, 40, 20, 10] as const;
+    const violations: string[] = [];
+
+    for (const mode of ["6max", "1v1"] as const) {
+      for (let h = 0; h < 80; h++) {
+        const stackBB = stacks[h % stacks.length];
+        const seed = (mode === "6max" ? 500000 : 700000) + h * 173;
+        let state = createTableState({
+          mode,
+          smallBlind: 1,
+          bigBlind: 2,
+          startingStack: stackBB * 2,
+          seed,
+        });
+        state = startNewHand(state, seed);
+
+        let safety = 0;
+        while (!state.handOver && safety < 80) {
+          safety++;
+          const actor = state.players[state.activePlayerIndex];
+          const view = getPublicGameView(state, actor.id);
+          const gto = evaluateGTOContext(view, { seed: seed + safety * 19, mcSamples: 40 });
+
+          if (actor.seatIndex === 0 && view.legalActions) {
+            const la = view.legalActions;
+            const bb = view.bigBlind;
+            const candidates: Array<{ action: ActionType; amount?: number }> = [];
+            if (la.canFold) candidates.push({ action: "FOLD" });
+            if (la.canCheck) candidates.push({ action: "CHECK" });
+            if (la.canCall) {
+              const isLimp = view.stage === "PREFLOP" && view.currentBet === bb && view.toCall > 0;
+              candidates.push({ action: isLimp ? "LIMP" : "CALL", amount: view.currentBet });
+            }
+            if (la.canBet) {
+              const gtoAmt = Math.max(la.minBetTo, Math.min(la.maxBetTo, Math.round(gto.recommendedSizingBB * bb) || la.minBetTo));
+              candidates.push({ action: "BET", amount: gtoAmt });
+              const bigAmt = Math.min(la.maxBetTo, Math.max(la.minBetTo, gtoAmt * 2));
+              if (bigAmt > gtoAmt * 1.45) candidates.push({ action: "BET", amount: bigAmt });
+            }
+            if (la.canRaise) {
+              const gtoAmt = Math.max(la.minRaiseTo, Math.min(la.maxBetTo, Math.round(gto.recommendedSizingBB * bb) || la.minRaiseTo));
+              candidates.push({ action: "RAISE", amount: gtoAmt });
+            }
+            if (la.canAllIn) candidates.push({ action: "ALL_IN", amount: la.allInTo });
+
+            for (const strictness of ["beginner", "pro"] as const) {
+              for (const cand of candidates) {
+                const inp = { playerId: actor.id, action: cand.action, amount: cand.amount };
+                const grade = gradeHeroAction(view, inp, gto, { strictness });
+                const coaching = buildPlainEnglishCoaching(view, inp, gto, grade);
+                const isClose =
+                  (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
+                  cand.action !== grade.optimalAction &&
+                  grade.actionFrequency < 0.1;
+                const badge = isClose ? "CLOSE" : grade.tier === "INACCURACY" ? "OPTIMAL" : grade.tier;
+                const hl = coaching.headline;
+                const allBodies = coaching.whyBullets.map((b) => `${b.title}: ${b.body}`).join(" | ");
+                const allAdj = coaching.quickAdjustments.map((b) => `${b.title}: ${b.body}`).join(" | ");
+
+                if (badge === "OPTIMAL" && /^(Right action, too big|Right action, too small|Right action, off-tree|Close in EV, but off-strategy|Too tight|Don't fold)/i.test(hl)) {
+                  violations.push(`OPTIMAL_SCOLD: ${hl}`);
+                }
+                if (badge === "CLOSE" && /^(Valid mixed|Well played|Nice |Solid play|Good play|Good discipline)/i.test(hl)) {
+                  violations.push(`CLOSE_PRAISE: ${hl}`);
+                }
+                if ((badge === "MISTAKE" || badge === "BLUNDER") && /^(Valid mixed|Well played|Nice |Solid play|Good play|Good discipline)/i.test(hl)) {
+                  violations.push(`MISTAKE_PRAISE: ${hl}`);
+                }
+                if (grade.optimalAction === "FOLD" && /enough equity to continue profitably/i.test(allBodies)) {
+                  violations.push(`FOLD_EQUITY_CONTRADICTION: ${allBodies}`);
+                }
+                if (view.stage === "RIVER" && /future cards|implied odds|later streets/i.test(`${hl} ${allBodies} ${allAdj}`)) {
+                  violations.push(`RIVER_FUTURE_STREETS: ${allBodies}`);
+                }
+                if (view.players.filter((p) => !p.folded).length <= 2 && /multiway|players behind/i.test(`${hl} ${allBodies} ${allAdj}`)) {
+                  violations.push(`HU_MULTIWAY: ${hl} | ${allBodies} | ${allAdj}`);
+                }
+              }
+            }
+          }
+
+          const decision = sampleBotAction(view, { seed: seed + safety * 31 });
+          state = applyAction(state, {
+            playerId: actor.id,
+            action: decision.action,
+            amount: decision.totalBet ?? decision.amount,
+          });
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
+  }, 30000);
 });

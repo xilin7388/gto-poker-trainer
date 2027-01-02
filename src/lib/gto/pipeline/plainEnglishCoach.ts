@@ -285,11 +285,17 @@ function buildPreflopCoaching(
   let headline = "";
   const posShort = heroPos === "BTN_SB" ? "the Button/SB" : heroPos;
   const modeLabel = is6Max ? "6-max" : "heads-up (1v1)";
-  const canPraiseMixed = grade.tier === "OPTIMAL" && grade.actionFrequency >= 0.05;
+  const isGoodTier = grade.tier === "OPTIMAL" || grade.tier === "INACCURACY";
+  const canPraiseMixed = isGoodTier && grade.actionFrequency >= 0.1;
+  const stackCtx = formatStackContext(view, bb);
 
   if (optimal === "FOLD") {
     const clearWord = optFreqPct >= 90 ? "a clear fold" : `mostly a fold (${optFreqPct}%)`;
-    if (heroAction.action === "LIMP") {
+    if (heroAction.action !== "FOLD" && canPraiseMixed) {
+      headline = `Valid mixed line — ${hand.canonical} from ${posShort} uses ${heroActionPlain} ${heroFreqPct}% of the time (primary GTO play is fold at ${optFreqPct}%).`;
+    } else if (heroAction.action !== "FOLD" && isGoodTier) {
+      headline = `Close in EV, but off-strategy — you chose ${heroActionPlain} (${heroFreqPct}% GTO, -${grade.evLossBB.toFixed(2)}bb), while ${hand.canonical} from ${posShort} favors folding (${optFreqPct}% GTO).`;
+    } else if (heroAction.action === "LIMP") {
       const isHeadsUpBlinds = !is6Max || heroPos === "SB" || behind.length <= 1;
       headline = isHeadsUpBlinds
         ? `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Completing for ${formatDollarBB(view.toCall / bb, bb)} lets the Big Blind check back in position or iso-raise you out of the pot.`
@@ -309,32 +315,34 @@ function buildPreflopCoaching(
     const sizing = heroMatched && optimal === "RAISE"
       ? analyzeHeroSizing(heroAction, gtoResult, bb, view.pot)
       : { status: "NONE" as SizingStatus, ratio: 1, heroDollars: 0, gtoDollars: 0, heroPctPot: 0, gtoPctPot: 0 };
-    if (heroMatched && sizing.status === "OVERSIZED") {
+    if (heroMatched && !isGoodTier && sizing.status === "OVERSIZED") {
       headline = `Right action, too big — ${hand.canonical} from ${posShort} wants to raise (${optFreqPct}% GTO), but ${heroBetAmtText} is ${sizing.ratio.toFixed(1)}× larger than the GTO size of ${openDollar}.`;
       whyBullets.push({
         title: "Why your raise size is too large",
-        body: `Raising to ${heroBetAmtText} instead of ${openDollar} risks extra chips to win the same pot and folds out weaker hands you dominate.${formatStackContext(view, bb)} sticking close to ${openDollar} keeps worse hands calling while keeping the pot manageable.`,
+        body: `Raising to ${heroBetAmtText} instead of ${openDollar} risks extra chips to win the same pot and folds out weaker hands you dominate.${stackCtx ? `${stackCtx} sticking` : " Sticking"} close to ${openDollar} keeps worse hands calling while keeping the pot manageable.`,
       });
-    } else if (heroMatched && sizing.status === "UNDERSIZED") {
+    } else if (heroMatched && !isGoodTier && sizing.status === "UNDERSIZED") {
       headline = `Right action, too small — ${hand.canonical} from ${posShort} wants to raise (${optFreqPct}% GTO), but ${heroBetAmtText} is smaller than the GTO size of ${openDollar}.`;
       whyBullets.push({
         title: "Why your raise size is too small",
-        body: `Raising to ${heroBetAmtText} instead of ${openDollar} gives opponents cheap pot odds to call profitably with speculative hands.${formatStackContext(view, bb)} sizing up to ${openDollar} denies equity and builds value cleanly.`,
+        body: `Raising to ${heroBetAmtText} instead of ${openDollar} gives opponents cheap pot odds to call profitably with speculative hands.${stackCtx ? `${stackCtx} sizing` : " Sizing"} up to ${openDollar} denies equity and builds value cleanly.`,
       });
-    } else if (heroMatched && grade.tier === "OPTIMAL") {
+    } else if (heroMatched && isGoodTier) {
       const sizeNote =
-        sizing.status === "SLIGHTLY_BIG"
+        sizing.status === "SLIGHTLY_BIG" || sizing.status === "OVERSIZED"
           ? ` (${heroBetAmtText} is slightly larger than GTO ${openDollar}, still within tolerance)`
-          : sizing.status === "SLIGHTLY_SMALL"
+          : sizing.status === "SLIGHTLY_SMALL" || sizing.status === "UNDERSIZED"
           ? ` (${heroBetAmtText} is slightly smaller than GTO ${openDollar}, still within tolerance)`
           : "";
       headline = `Well played — ${hand.canonical} from ${posShort} is a profitable ${optText} (${optFreqPct}% GTO) at ${effStackBB}bb${sizeNote}.`;
-    } else if (heroMatched && grade.tier !== "OPTIMAL") {
+    } else if (heroMatched && !isGoodTier) {
       headline = `Right action, off-tree sizing — ${hand.canonical} prefers to ${optText} (${optFreqPct}% GTO) instead of ${heroActionPlain}.`;
     } else if (!heroMatched && canPraiseMixed) {
       headline = `Valid mixed line — ${hand.canonical} from ${posShort} uses ${heroActionPlain} ${heroFreqPct}% of the time (primary GTO play is ${optText} at ${optFreqPct}%).`;
+    } else if (!heroMatched && isGoodTier) {
+      headline = `Close in EV, but off-strategy — you chose ${heroActionPlain} (${heroFreqPct}% GTO, -${grade.evLossBB.toFixed(2)}bb), while ${hand.canonical} from ${posShort} favors ${optText} (${optFreqPct}% GTO).`;
     } else if (heroAction.action === "LIMP") {
-      headline = is6Max
+      headline = is6Max && heroPos !== "SB"
         ? `${hand.canonical} from ${posShort} wants to ${optText}, not limp. Raising builds the pot with a strong holding and denies free equity to the blinds.`
         : `${hand.canonical} from ${posShort} wants to ${optText}, not limp. Raising builds the pot and denies a free flop to the Big Blind.`;
     } else if (heroAction.action === "FOLD") {
@@ -345,10 +353,12 @@ function buildPreflopCoaching(
   } else if (optimal === "CALL" || optimal === "CHECK") {
     const optText = formatActionPlain(optimal);
     const heroMatched = heroAction.action === optimal;
-    if (heroMatched && grade.tier === "OPTIMAL") {
+    if (heroMatched && isGoodTier) {
       headline = `Solid play — ${hand.canonical} from ${posShort} is a standard ${optText} (${optFreqPct}% GTO) in this spot.`;
     } else if (!heroMatched && canPraiseMixed) {
       headline = `Valid mixed line — ${hand.canonical} from ${posShort} uses ${heroActionPlain} ${heroFreqPct}% of the time (primary GTO play is ${optText} at ${optFreqPct}%).`;
+    } else if (!heroMatched && isGoodTier) {
+      headline = `Close in EV, but off-strategy — you chose ${heroActionPlain} (${heroFreqPct}% GTO, -${grade.evLossBB.toFixed(2)}bb), while ${hand.canonical} from ${posShort} favors ${optText} (${optFreqPct}% GTO).`;
     } else if (heroAction.action === "FOLD") {
       headline = `Don't fold ${hand.canonical} here — you have enough equity and playability to ${optText} (${optFreqPct}% GTO).`;
     } else {
@@ -357,10 +367,12 @@ function buildPreflopCoaching(
   } else if (optimal === "LIMP") {
     if (heroAction.action === "LIMP" || heroAction.action === "CALL") {
       headline = `Good play — in ${modeLabel} at ${effStackBB}bb, ${hand.canonical} on ${posShort} mixes in a limp (${optFreqPct}% GTO) to realize equity cheaply and protect your limping range.`;
-    } else if (heroAction.action === "FOLD") {
-      headline = `Too tight — in ${modeLabel} at ${effStackBB}bb, ${hand.canonical} shouldn't fold; limp (${optFreqPct}% GTO) to see a flop cheaply.`;
     } else if (canPraiseMixed) {
       headline = `Valid mixed line — ${hand.canonical} uses ${heroActionPlain} ${heroFreqPct}% of the time here, while limping is the primary play (${optFreqPct}% GTO).`;
+    } else if (isGoodTier) {
+      headline = `Close in EV, but off-strategy — you chose ${heroActionPlain} (${heroFreqPct}% GTO, -${grade.evLossBB.toFixed(2)}bb), while ${hand.canonical} on ${posShort} favors limping (${optFreqPct}% GTO).`;
+    } else if (heroAction.action === "FOLD") {
+      headline = `Too tight — in ${modeLabel} at ${effStackBB}bb, ${hand.canonical} shouldn't fold; limp (${optFreqPct}% GTO) to see a flop cheaply.`;
     } else {
       headline = `In ${modeLabel} at ${effStackBB}bb, ${hand.canonical} on ${posShort} prefers to limp (${optFreqPct}% GTO) rather than ${heroActionPlain} (${heroFreqPct}% GTO).`;
     }
@@ -510,11 +522,14 @@ function buildPreflopCoaching(
   }
 
   // 5. Why Hero's specific deviation hurts (if not optimal)
-  if (grade.tier !== "OPTIMAL") {
+  if (!isGoodTier) {
     if (heroAction.action === "LIMP" && is6Max) {
+      const isSbVsBb = heroPos === "SB" || behind.length <= 1;
       whyBullets.push({
-        title: "Why limping hurts in 6-max",
-        body: `Open-limping lets players behind isolate you with a raise or see a cheap multiway flop. Hands that aren't strong enough to raise to ${openDollar} should simply fold.`,
+        title: isSbVsBb ? "Why limping from SB leaks in 6-max cash" : "Why limping hurts in 6-max",
+        body: isSbVsBb
+          ? `Completing from the Small Blind lets the Big Blind check back in position or iso-raise you out of the pot. In raked 6-max cash, hands too weak to raise to ${openDollar} usually fold.`
+          : `Open-limping lets players behind isolate you with a raise or see a cheap multiway flop. Hands that aren't strong enough to raise to ${openDollar} should simply fold.`,
       });
     } else if (
       (heroAction.action === "RAISE" || heroAction.action === "BET") &&
@@ -576,9 +591,12 @@ function buildPreflopCoaching(
   }
 
   if (is6Max && scenario === "RFI" && optimal === "FOLD") {
+    const isSbVsBb = heroPos === "SB" || behind.length <= 1;
     quickAdjustments.push({
-      title: "Against passive tables",
-      body: `If players behind rarely 3-bet and play very passively, you can occasionally widen your opens slightly — though strict GTO from ${heroPos} still folds ${hand.canonical} and waits for a better spot.`,
+      title: isSbVsBb ? "Against a passive Big Blind" : "Against passive tables",
+      body: isSbVsBb
+        ? `If the Big Blind rarely iso-raises your limps or over-folds to steals, you can occasionally complete or widen opens — though strict raked 6-max GTO from SB still folds ${hand.canonical}.`
+        : `If players behind rarely 3-bet and play very passively, you can occasionally widen your opens slightly — though strict GTO from ${heroPos} still folds ${hand.canonical} and waits for a better spot.`,
     });
   }
 
@@ -654,17 +672,18 @@ function buildPostflopCoaching(
       ? analyzeHeroSizing(heroAction, gtoResult, bb, view.pot)
       : { status: "NONE" as SizingStatus, ratio: 1, heroDollars: 0, gtoDollars: 0, heroPctPot: 0, gtoPctPot: 0 };
 
+  const stackCtx = formatStackContext(view, bb);
   let headline: string;
-  if (heroMatchedOptimal && postflopSizing.status === "OVERSIZED") {
+  if (heroMatchedOptimal && !isGoodTier && postflopSizing.status === "OVERSIZED") {
     headline = `Right action, too big — on the ${street.toLowerCase()}, ${handLabel} wants to ${optimal.toLowerCase()} (${optFreqPct}% GTO), but ${heroText} (${postflopSizing.heroPctPot}% pot) is ${postflopSizing.ratio.toFixed(1)}× larger than the GTO size of ${optText} (${postflopSizing.gtoPctPot}% pot).`;
-  } else if (heroMatchedOptimal && postflopSizing.status === "UNDERSIZED") {
+  } else if (heroMatchedOptimal && !isGoodTier && postflopSizing.status === "UNDERSIZED") {
     headline = `Right action, too small — on the ${street.toLowerCase()}, ${handLabel} wants to ${optimal.toLowerCase()} (${optFreqPct}% GTO), but ${heroText} (${postflopSizing.heroPctPot}% pot) is much smaller than the GTO size of ${optText} (${postflopSizing.gtoPctPot}% pot).`;
   } else if (heroMatchedOptimal && isGoodTier) {
     const slightNote =
-      postflopSizing.status === "SLIGHTLY_BIG"
-        ? ` — your ${heroText} is slightly larger than GTO ${optText}, still close enough`
-        : postflopSizing.status === "SLIGHTLY_SMALL"
-        ? ` — your ${heroText} is slightly smaller than GTO ${optText}, still close enough`
+      postflopSizing.status === "SLIGHTLY_BIG" || postflopSizing.status === "OVERSIZED"
+        ? ` — your ${heroText} is slightly larger than GTO ${optText}, still within tolerance`
+        : postflopSizing.status === "SLIGHTLY_SMALL" || postflopSizing.status === "UNDERSIZED"
+        ? ` — your ${heroText} is slightly smaller than GTO ${optText}, still within tolerance`
         : "";
     headline = `Nice ${street.toLowerCase()} play — with ${handLabel}, GTO favors ${optText} (${optFreqPct}%)${slightNote}.`;
   } else if (
@@ -701,16 +720,16 @@ function buildPostflopCoaching(
   const whyBullets: CoachingBullet[] = [];
   const quickAdjustments: CoachingBullet[] = [];
 
-  // 0. Dedicated Sizing Bullet whenever Hero picked the right aggressive action at an off-tree size
-  if (postflopSizing.status === "OVERSIZED") {
+  // 0. Dedicated Sizing Bullet whenever Hero picked the right aggressive action at a penalized off-tree size
+  if (!isGoodTier && postflopSizing.status === "OVERSIZED") {
     whyBullets.push({
       title: `Why ${heroText} is too large here`,
-      body: `Betting ${postflopSizing.heroPctPot}% pot (${postflopSizing.ratio.toFixed(1)}× the GTO ${postflopSizing.gtoPctPot}% pot target) folds out weaker hands you beat while making Villain continue mostly with stronger hands or big draws.${formatStackContext(view, bb)} sizing around ${optText} keeps worse hands calling and matches the ${gtoResult.spr.toFixed(1)} SPR cleanly.`,
+      body: `Betting ${postflopSizing.heroPctPot}% pot (${postflopSizing.ratio.toFixed(1)}× the GTO ${postflopSizing.gtoPctPot}% pot target) folds out weaker hands you beat while making Villain continue mostly with stronger hands or big draws.${stackCtx ? `${stackCtx} sizing` : " Sizing"} around ${optText} keeps worse hands calling and matches the ${gtoResult.spr.toFixed(1)} SPR cleanly.`,
     });
-  } else if (postflopSizing.status === "UNDERSIZED") {
+  } else if (!isGoodTier && postflopSizing.status === "UNDERSIZED") {
     whyBullets.push({
       title: `Why ${heroText} is too small here`,
-      body: `Sizing down to ${postflopSizing.heroPctPot}% pot (vs GTO ${postflopSizing.gtoPctPot}% pot) gives Villain cheap pot odds to draw out or float profitably, leaving value and protection on the table.${formatStackContext(view, bb)} betting around ${optText} builds the pot properly for this ${gtoResult.spr.toFixed(1)} SPR.`,
+      body: `Sizing down to ${postflopSizing.heroPctPot}% pot (vs GTO ${postflopSizing.gtoPctPot}% pot) gives Villain cheap pot odds to draw out or float profitably, leaving value and protection on the table.${stackCtx ? `${stackCtx} betting` : " Betting"} around ${optText} builds the pot properly for this ${gtoResult.spr.toFixed(1)} SPR.`,
     });
   }
 
@@ -760,9 +779,15 @@ function buildPostflopCoaching(
         title: "Your hand equity vs. pot odds",
         body: `Your hand has roughly ${handEqPct}% equity against Villain's likely range, and calling requires ${potOddsPct}% to break even. ${
           ahead
-            ? isMonsterHand && optimal === "ALL_IN"
+            ? optimal === "FOLD"
+              ? "Raw equity is right around the break-even mark, but out-of-position equity realization and reverse implied odds make calling lose money in practice — folding is the cleaner play."
+              : isMonsterHand && optimal === "ALL_IN"
               ? "You are well ahead of Villain's range — not only is calling profitable, jamming for value captures even more EV."
               : "You have enough equity to continue profitably."
+            : optimal !== "FOLD"
+            ? isRiver
+              ? "Even though raw equity is tight against the pot odds, range defense (MDF) and blocker effects keep calling/raising profitable here."
+              : "Raw equity is slightly below direct pot odds, but implied odds, position, or range defense (MDF) make continuing profitable."
             : isRiver
             ? "With no cards left to come, calling loses money in the long run — folding is the disciplined play."
             : "You are getting worse odds than your hand's equity, which makes calling unprofitable unless you have strong implied odds."

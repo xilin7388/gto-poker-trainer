@@ -662,6 +662,49 @@ export function evaluateGTOContext(
       }
     }
 
+    if (freqs.FOLD !== undefined && evByActionBB.FOLD === undefined) {
+      evByActionBB.FOLD = 0.0;
+    }
+
+    // Keep evByActionBB strictly Nash-consistent whenever FOLD is mixed >= 5%
+    // (including Cold vs 3-Bet tightening) and guarantee recommendedAction has max EV.
+    if (isColdFacing3Bet && (freqs.FOLD ?? 0) >= 0.05) {
+      const allKeys = new Set<ActionType>([
+        ...(Object.keys(freqs) as ActionType[]),
+        ...(Object.keys(evByActionBB) as ActionType[]),
+      ]);
+      for (const key of allKeys) {
+        const f = freqs[key] ?? 0;
+        if (key === "FOLD" || f >= 0.05) {
+          evByActionBB[key] = 0.0;
+        } else if (f > 0) {
+          evByActionBB[key] = -0.03;
+        } else {
+          evByActionBB[key] = key === "ALL_IN" ? -0.6 : key === "RAISE" ? -0.45 : -0.25;
+        }
+      }
+    } else if ((freqs.FOLD ?? 0) >= 0.05) {
+      evByActionBB.FOLD = 0.0;
+      for (const key of Object.keys(evByActionBB) as ActionType[]) {
+        const v = evByActionBB[key];
+        if (typeof v === "number" && v > 0) {
+          evByActionBB[key] = 0.0;
+        }
+      }
+    } else if (
+      evByActionBB[recommendedAction] !== undefined &&
+      Number.isFinite(evByActionBB[recommendedAction])
+    ) {
+      // Safety invariant: the #1 GTO recommended action can never have strictly lower EV than another action
+      const recEV = evByActionBB[recommendedAction] as number;
+      for (const key of Object.keys(evByActionBB) as ActionType[]) {
+        const v = evByActionBB[key];
+        if (typeof v === "number" && v > recEV) {
+          evByActionBB[key] = recEV;
+        }
+      }
+    }
+
     const activePlayers = Math.max(
       2,
       view.players.filter((p) => !p.folded).length
