@@ -516,7 +516,8 @@ export function getCardDisplay(card: Card): string {
     C: "♣️",
     S: "♠️"
   };
-  return `${card.rank}${suitSymbols[card.suit]}`;
+  const rankLabel = card.rank === "T" ? "10" : card.rank;
+  return `${rankLabel}${suitSymbols[card.suit]}`;
 }
 
 export const formatCard = getCardDisplay;

@@ -127,6 +127,10 @@ const SUIT_COLORS: Record<Card["suit"], string> = {
   D: "text-rose-600",
 };
 
+function displayRank(rank: Card["rank"]): string {
+  return rank === "T" ? "10" : rank;
+}
+
 function formatCardEmoji(c: Card): string {
   const map: Record<Card["suit"], string> = {
     S: "♠️",
@@ -134,7 +138,7 @@ function formatCardEmoji(c: Card): string {
     D: "♦️",
     C: "♣️",
   };
-  return `${c.rank}${map[c.suit]}`;
+  return `${displayRank(c.rank)}${map[c.suit]}`;
 }
 
 function cloneTableState(state: TableState): TableState {
@@ -219,12 +223,22 @@ const PlayingCard: React.FC<{
         SUIT_COLORS[card.suit]
       }`}
     >
-      <div className="font-bold leading-none font-mono">{card.rank}</div>
+      <div
+        className={`font-bold leading-none font-mono ${
+          card.rank === "T" ? "tracking-tighter" : ""
+        }`}
+      >
+        {displayRank(card.rank)}
+      </div>
       <div className="self-center text-lg leading-none">
         {SUIT_SYMBOLS[card.suit]}
       </div>
-      <div className="font-bold leading-none font-mono self-end rotate-180">
-        {card.rank}
+      <div
+        className={`font-bold leading-none font-mono self-end rotate-180 ${
+          card.rank === "T" ? "tracking-tighter" : ""
+        }`}
+      >
+        {displayRank(card.rank)}
       </div>
     </motion.div>
   );
