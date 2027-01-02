@@ -91,7 +91,7 @@ import pokerBg from "./assets/images/poker_bg_1780290735921.png";
 // Constants & Visual Helpers
 // ============================================================================
 
-const APP_VERSION = "v2.4";
+const APP_VERSION = "v2.5";
 const HERO_ID = "hero";
 const SMALL_BLIND = 1;
 const BIG_BLIND = 2;
@@ -1519,6 +1519,27 @@ export default function App() {
     });
   }, [stackDepthBB]);
 
+  // Full Game Reboot: reset all chip stacks to $200 (100BB), Hand #1, and clear session stats
+  const handleRebootGame = useCallback(() => {
+    const { seed: nextSeed, updatedPack } = consumeNextFlightSeed(
+      flightPackRef.current
+    );
+    flightPackRef.current = updatedPack;
+    setFlightPack(updatedPack);
+    setStackDepthBB(100);
+    setPendingAudit(null);
+    setDecisionSteps([]);
+    setLogs([]);
+    setSessionStats({
+      handsCompleted: 0,
+      heroWins: 0,
+      cumulativeEvLossBB: 0,
+    });
+    handCountedRef.current = 0;
+    const fresh = createFreshTable(mode, 100, nextSeed);
+    setTableState(fresh);
+  }, [mode]);
+
   // Rewind hand back to a specific Hero decision step (from Action Log or Post-Hand Replayer)
   const handleRedoFromStep = useCallback(
     (stepIdx: number) => {
@@ -1886,6 +1907,19 @@ export default function App() {
 
               <button
                 type="button"
+                onClick={() => {
+                  handleRebootGame();
+                  setMobileMenuOpen(false);
+                }}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 border border-rose-500/40 text-[11px] font-semibold text-rose-300 cursor-pointer"
+                title="Reboot game: reset all stacks to $200 (100BB), Hand #1, and session stats"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reboot ($200)
+              </button>
+
+              <button
+                type="button"
                 onClick={() =>
                   setSoundEnabled((s) => {
                     const next = !s;
@@ -2122,6 +2156,17 @@ export default function App() {
             >
               <Plus className="w-3.5 h-3.5" />
               Top-Up
+            </button>
+
+            {/* Reboot Game ($200) */}
+            <button
+              type="button"
+              onClick={handleRebootGame}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-xs font-semibold text-rose-300 transition-colors cursor-pointer"
+              title="Reboot game: reset all stacks to $200 (100BB), Hand #1, and session stats"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reboot ($200)
             </button>
 
             {/* Live GTO Matrix & Stats */}
