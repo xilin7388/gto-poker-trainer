@@ -269,7 +269,7 @@ export const GTOAuditPanel: React.FC<GTOAuditPanelProps> = ({
   const isOffFreqLowLoss =
     (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
     heroAction.action !== grade.optimalAction &&
-    grade.actionFrequency < 0.05;
+    grade.actionFrequency < 0.1;
   const tierStyle = isOffFreqLowLoss
     ? {
         badge: "bg-sky-500/20 text-sky-300 border-sky-500/50",

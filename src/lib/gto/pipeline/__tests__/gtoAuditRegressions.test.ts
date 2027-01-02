@@ -659,6 +659,12 @@ describe("1,000-Hand Headless Fuzz & GTO Invariant Simulation (500 6-Max + 500 1
     expect(grade.evLossBB).toBeGreaterThan(0);
     expect(grade.evLossBB).toBeLessThanOrEqual(0.14);
 
+    // Raising a 100%-fold hand must lose strictly MORE EV than limping it (never closer to optimal!)
+    const raiseInput = { playerId: sbPlayer.id, action: "RAISE" as ActionType, amount: 5 };
+    const raiseGrade = gradeHeroAction(sbView, raiseInput, gto, { strictness: "beginner" });
+    expect(raiseGrade.evLossBB).toBeGreaterThan(grade.evLossBB);
+    expect(raiseGrade.tier).not.toBe("OPTIMAL");
+
     const coaching = buildPlainEnglishCoaching(sbView, limpInput, gto, grade);
     expect(coaching.headline).not.toContain("multiway pot");
   });

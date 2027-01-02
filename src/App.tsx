@@ -471,7 +471,7 @@ function isCloseAltLine(
   return (
     (grade.tier === "OPTIMAL" || grade.tier === "INACCURACY") &&
     heroAction !== grade.optimalAction &&
-    grade.actionFrequency < 0.05
+    grade.actionFrequency < 0.1
   );
 }
 

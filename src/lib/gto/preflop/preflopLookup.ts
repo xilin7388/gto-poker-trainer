@@ -444,15 +444,29 @@ function computeNashConsistentEVs(
       continue;
     }
 
-    // Pure 0%-frequency suboptimal action: strictly lower than optimalEV
+    // Pure 0%-frequency suboptimal action: strictly lower than optimalEV,
+    // and strictly monotonic by chips risked (limp < call < raise < allIn).
     const weakness = Math.max(0.15, (100 - strength) / 100);
     const riskFactor =
       action === "allIn"
         ? Math.min(2.5, effectiveStackBB / 40)
         : action === "raise"
-        ? Math.min(1.8, sizingBB / 6)
+        ? Math.min(1.8, Math.max(0.75, sizingBB / 4))
+        : action === "limp"
+        ? 0.35
         : 0.55;
-    const penalty = Math.max(0.12, Number((weakness * riskFactor * potScale).toFixed(3)));
+    const minPenalty =
+      action === "allIn"
+        ? 0.45
+        : action === "raise"
+        ? 0.28
+        : action === "limp"
+        ? 0.12
+        : 0.18;
+    const penalty = Math.max(
+      minPenalty,
+      Number((weakness * riskFactor * potScale).toFixed(3))
+    );
     evByActionBB[action] = Number((optimalEV - penalty).toFixed(3));
   }
 
