@@ -28,4 +28,5 @@ Whenever editing UI copy, solver rationales, post-hand reviews, or table compone
 
 ## 5. Sizing Clarity & Mobile-First Layout
 - Always display **both `$` and `bb`** side-by-side when comparing Hero's bet/raise against GTO sizing (e.g., `BET to $10 (5.0bb)` vs `GTO Optimal: BET to $7 (3.3bb)`).
+- **Compact Pot & Chip Visuals (No Denomination Clutter):** Never render multi-column chip denomination breakdowns (`$5×4`, `$1×3`) or tall vertical chip stacks on the felt. Represent the pot cleanly with a minimal text-only **total pot pill** (`Pot: $X · Ybb`) above the board so the center felt stays uncluttered and never overlaps community cards, bet pills, or Hero's hole cards.
 - Keep mobile (`< 640px`) zero-scroll for core play: 1-row slim header with expandable settings drawer, portrait table coordinates with zero overlaps, and pinned `44px+` Undo/Continue modal footer buttons.
