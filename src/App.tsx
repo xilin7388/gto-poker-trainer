@@ -71,6 +71,7 @@ import {
   loadFlightPack,
   loadOfflineSession,
   preloadFlightPack,
+  refreshFlightPack,
   saveOfflineSession,
   type FlightPackState,
 } from "./lib/offlineManager";
@@ -1901,16 +1902,33 @@ export default function App() {
             {offlineStatus === "ready" ? (
               <div
                 data-testid="offline-readiness-banner"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-medium text-emerald-300"
+                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-medium text-emerald-300"
               >
-                <CheckCircle className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  Offline Ready · {flightPack?.totalHands ?? FLIGHT_PACK_TARGET_HANDS} hands preloaded (
-                  {flightPack && flightPack.nextSeedIndex > flightPack.totalHands
-                    ? `${flightPack.nextSeedIndex} played · overflow`
-                    : `${flightPack?.nextSeedIndex ?? 0}/${flightPack?.totalHands ?? FLIGHT_PACK_TARGET_HANDS} played`}
-                  )
-                </span>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <CheckCircle className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
+                    Offline Ready · {flightPack?.totalHands ?? FLIGHT_PACK_TARGET_HANDS} hands (
+                    {flightPack && flightPack.nextSeedIndex > flightPack.totalHands
+                      ? `${flightPack.nextSeedIndex} played · overflow`
+                      : `${flightPack?.nextSeedIndex ?? 0}/${flightPack?.totalHands ?? FLIGHT_PACK_TARGET_HANDS} played`}
+                    )
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fresh = refreshFlightPack(
+                      flightPackRef.current,
+                      FLIGHT_PACK_TARGET_HANDS
+                    );
+                    flightPackRef.current = fresh;
+                    setFlightPack(fresh);
+                  }}
+                  className="shrink-0 px-2 py-0.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-[10px] font-semibold text-emerald-200 cursor-pointer"
+                  title="Generate a fresh random set of 200 non-repeating offline hands"
+                >
+                  New 200
+                </button>
               </div>
             ) : offlineStatus === "loading" ? (
               <div

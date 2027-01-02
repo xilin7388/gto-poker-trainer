@@ -103,13 +103,15 @@ export function isLocalStorageAvailable(): boolean {
 }
 
 /**
- * Generates `count` strictly unique non-zero 32-bit unsigned seeds for offline hands.
+ * Generates `count` strictly unique non-zero 32-bit unsigned seeds for offline hands,
+ * optionally excluding any previously played pack seeds so consecutive packs never repeat.
  */
 export function generateUniqueFlightSeeds(
-  count = FLIGHT_PACK_TARGET_HANDS
+  count = FLIGHT_PACK_TARGET_HANDS,
+  excludeSeeds?: Iterable<number>
 ): number[] {
   const target = Math.max(1, Math.floor(count));
-  const seen = new Set<number>();
+  const seen = new Set<number>(excludeSeeds);
   const seeds: number[] = [];
 
   if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
@@ -648,10 +650,13 @@ export async function getCachedAssetCount(): Promise<number> {
 /**
  * Idempotently preloads & verifies all offline app assets via Service Worker and
  * ensures a persistent 200-hand Flight Pack exists in localStorage.
- * Existing valid v2 packs preserve their seeds and nextSeedIndex cursor.
+ * Existing in-progress v2 packs preserve their seeds and cursor across reloads;
+ * exhausted packs (nextSeedIndex >= seeds.length) or forceFresh=true roll a brand-new
+ * random 200-hand batch excluding all previous pack seeds so hands never repeat.
  */
 export async function preloadFlightPack(
-  handCount = FLIGHT_PACK_TARGET_HANDS
+  handCount = FLIGHT_PACK_TARGET_HANDS,
+  options?: { forceFresh?: boolean }
 ): Promise<PreloadFlightPackResult> {
   const targetHands = Math.max(1, Math.floor(handCount));
   const storageAvailable = isLocalStorageAvailable();
@@ -661,11 +666,13 @@ export async function preloadFlightPack(
   const { cachedAssetsCount, allCoreAssetsCached } =
     await verifyOfflineCacheStatus();
 
+  const forceFresh = Boolean(options?.forceFresh);
+  const latest = storageAvailable ? loadFlightPack(targetHands) : existing;
+  const base = latest ?? existing;
+  const isExhausted = Boolean(base && base.nextSeedIndex >= base.seeds.length);
+
   let pack: FlightPackState;
-  if (existing && existing.seeds.length >= targetHands) {
-    // Re-read in case another action consumed a seed while SW registration ran
-    const latest = storageAvailable ? loadFlightPack(targetHands) : existing;
-    const base = latest ?? existing;
+  if (!forceFresh && !isExhausted && base && base.seeds.length >= targetHands) {
     pack = {
       ...base,
       cachedAssetsCount,
@@ -673,7 +680,7 @@ export async function preloadFlightPack(
       swReady,
     };
   } else {
-    const seeds = generateUniqueFlightSeeds(targetHands);
+    const seeds = generateUniqueFlightSeeds(targetHands, base?.seeds);
     pack = {
       version: 2,
       createdAt: new Date().toISOString(),
@@ -704,4 +711,28 @@ export async function preloadFlightPack(
     allCoreAssetsCached,
     storageAvailable,
   };
+}
+
+/**
+ * Generates and persists a brand-new random 200-hand offline pack (excluding all
+ * seeds from the previous pack) — works 100% offline with zero internet required.
+ */
+export function refreshFlightPack(
+  currentPack: FlightPackState | null,
+  handCount = FLIGHT_PACK_TARGET_HANDS
+): FlightPackState {
+  const targetHands = Math.max(1, Math.floor(handCount));
+  const seeds = generateUniqueFlightSeeds(targetHands, currentPack?.seeds);
+  const freshPack: FlightPackState = {
+    version: 2,
+    createdAt: new Date().toISOString(),
+    totalHands: seeds.length,
+    seeds,
+    nextSeedIndex: 0,
+    cachedAssetsCount: currentPack?.cachedAssetsCount ?? 0,
+    allCoreAssetsCached: currentPack?.allCoreAssetsCached ?? true,
+    swReady: currentPack?.swReady ?? true,
+  };
+  saveFlightPack(freshPack);
+  return freshPack;
 }

@@ -11,6 +11,7 @@ import {
   loadFlightPack,
   loadOfflineSession,
   preloadFlightPack,
+  refreshFlightPack,
   saveOfflineSession,
   verifyOfflineCacheStatus,
 } from "../offlineManager";
@@ -505,5 +506,37 @@ describe("offlineManager (200-hand Flight Pack & session resilience)", () => {
     }
 
     expect(pack.nextSeedIndex).toBe(200);
+  });
+
+  it("8. rolls a brand-new random 200-hand pack with 0 repeats on exhausted rollover or refreshFlightPack", async () => {
+    const first = await preloadFlightPack(200);
+    const firstSet = new Set(first.pack.seeds);
+    expect(firstSet.size).toBe(200);
+
+    // Exhaust all 200 hands
+    let cur = first.pack;
+    for (let i = 0; i < 200; i++) {
+      cur = consumeNextFlightSeed(cur).updatedPack!;
+    }
+    expect(cur.nextSeedIndex).toBe(200);
+
+    // Next preloadFlightPack automatically rolls a fresh 200-hand batch excluding previous 200 seeds
+    const second = await preloadFlightPack(200);
+    expect(second.pack.nextSeedIndex).toBe(0);
+    expect(second.pack.seeds).toHaveLength(200);
+    expect(new Set(second.pack.seeds).size).toBe(200);
+    for (const s of second.pack.seeds) {
+      expect(firstSet.has(s)).toBe(false);
+    }
+
+    // Manual refreshFlightPack (works 100% offline) also rolls 200 brand-new non-repeating seeds
+    const secondSet = new Set(second.pack.seeds);
+    const third = refreshFlightPack(second.pack, 200);
+    expect(third.nextSeedIndex).toBe(0);
+    expect(third.seeds).toHaveLength(200);
+    expect(new Set(third.seeds).size).toBe(200);
+    for (const s of third.seeds) {
+      expect(secondSet.has(s)).toBe(false);
+    }
   });
 });
