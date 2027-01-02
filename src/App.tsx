@@ -621,6 +621,29 @@ function buildPostHandReview(
       : winningBotCardsStr
     : null;
 
+  // Showdown opponents (when Hero wins at showdown, show what they held too!)
+  const isShowdownHand = state.payouts.some((pay) => Boolean(pay.handName));
+  const showdownOpponents =
+    heroWon && isShowdownHand
+      ? state.players
+          .filter((p) => p.id !== HERO_ID && !p.folded && p.holeCards.length === 2)
+          .map((p) => {
+            const cardsStr = p.holeCards.map(formatCardEmoji).join(" ");
+            const evalRes =
+              state.board.length >= 3
+                ? evaluate7Cards(p.holeCards, state.board)
+                : null;
+            return {
+              player: p,
+              cardsStr,
+              evalRes,
+              display: evalRes
+                ? `${cardsStr} (**${evalRes.rankName}**)`
+                : cardsStr,
+            };
+          })
+      : [];
+
   const recapLines = [
     `- **Hand #${state.handNumber}** (${state.config.mode === "6max" ? "6-Max Ring" : "1v1 Heads-Up"} · ${hero?.position ?? "Hero"})`,
     `- **Your Hand**: ${heroHandDisplay} | **Board**: ${boardStr}`,
@@ -628,6 +651,13 @@ function buildPostHandReview(
   if (winningBot && winningBotHandDisplay) {
     recapLines.push(
       `- **Winner's Hand (${winningBot.name})**: ${winningBotHandDisplay}`
+    );
+  } else if (showdownOpponents.length > 0) {
+    const oppSummary = showdownOpponents
+      .map((o) => `**${o.player.name}** held ${o.display}`)
+      .join("; ");
+    recapLines.push(
+      `- **Opponent Showdown ${showdownOpponents.length > 1 ? "Hands" : "Hand"}**: ${oppSummary}`
     );
   }
   recapLines.push(
@@ -764,6 +794,19 @@ function buildPostHandReview(
         }. Review the spot above to see whether folding earlier or taking a smaller line saved EV against their overall value-to-bluff mix.`
       );
     }
+  } else if (showdownOpponents.length > 0) {
+    const primaryOpp = showdownOpponents[0];
+    const oppWasBluff = primaryOpp.evalRes ? primaryOpp.evalRes.rankType === 0 : false;
+    const oppListText = showdownOpponents
+      .map((o) => `${o.player.name} had ${o.display}`)
+      .join(" · ");
+    takeawayLines.push(
+      `- **Opponent Reveal (${oppListText})**: ${
+        oppWasBluff
+          ? "You picked off a bluff / missed draw at showdown! Staying disciplined with your bluff-catchers keeps opponents from running over you."
+          : "You extracted value against a worse made hand at showdown. Seeing what hands opponents call down with helps calibrate your value-betting range."
+      }`
+    );
   }
 
   // 2. Plain-English Priority Focus for the biggest leak (no raw solver debug strings!)
@@ -2599,8 +2642,8 @@ export default function App() {
                       {formatWinnerLabel(tableState)}
                     </div>
                     <div className="text-[11px] sm:text-xs text-slate-400 font-mono">
-                      {tableState.payouts
-                        .map((pay) => {
+                      {(() => {
+                        const payoutParts = tableState.payouts.map((pay) => {
                           const pl = tableState.players.find(
                             (x) => x.id === pay.playerId
                           );
@@ -2612,8 +2655,31 @@ export default function App() {
                           return `${pl?.name ?? pay.playerId}: +$${displayAmt}${botCards}${
                             pay.handName ? ` (${pay.handName})` : ""
                           }`;
-                        })
-                        .join(" · ")}
+                        });
+                        const isShowdown = tableState.payouts.some((p) =>
+                          Boolean(p.handName)
+                        );
+                        if (isShowdown && tableState.winnerIds.includes(HERO_ID)) {
+                          const beaten = tableState.players
+                            .filter(
+                              (p) =>
+                                p.id !== HERO_ID &&
+                                !p.folded &&
+                                !tableState.winnerIds.includes(p.id) &&
+                                p.holeCards.length === 2
+                            )
+                            .map((p) => {
+                              const cards = p.holeCards.map(formatCardEmoji).join(" ");
+                              const handNm =
+                                tableState.board.length >= 3
+                                  ? ` (${evaluate7Cards(p.holeCards, tableState.board).rankName})`
+                                  : "";
+                              return `Beat ${p.name} [${cards}]${handNm}`;
+                            });
+                          payoutParts.push(...beaten);
+                        }
+                        return payoutParts.join(" · ");
+                      })()}
                     </div>
                   </div>
                 </div>
