@@ -290,9 +290,10 @@ function buildPreflopCoaching(
   if (optimal === "FOLD") {
     const clearWord = optFreqPct >= 90 ? "a clear fold" : `mostly a fold (${optFreqPct}%)`;
     if (heroAction.action === "LIMP") {
-      headline = is6Max
-        ? `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Don't limp it either — limping invites a multiway pot with a hand that struggles to realize equity.`
-        : `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Don't limp it either — you give the Big Blind a free flop without enough equity.`;
+      const isHeadsUpBlinds = !is6Max || heroPos === "SB" || behind.length <= 1;
+      headline = isHeadsUpBlinds
+        ? `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Completing for ${formatDollarBB(view.toCall / bb, bb)} lets the Big Blind check back in position or iso-raise you out of the pot.`
+        : `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Don't limp it either — limping invites a multiway pot with a hand that struggles to realize equity.`;
     } else if (heroAction.action === "RAISE" || heroAction.action === "BET" || heroAction.action === "ALL_IN") {
       headline = `${hand.canonical} from ${posShort} in ${modeLabel} is ${clearWord}. Raising here mostly gets called or re-raised by stronger hands that dominate you.`;
     } else if (heroAction.action === "CALL") {

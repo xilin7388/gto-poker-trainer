@@ -54,7 +54,7 @@ import {
   reconstructPlayerRange,
   sampleBotAction,
 } from "./lib/gto/pipeline";
-import { toCanonicalHand } from "./lib/gto/preflop";
+import { getHandStrengthScore, toCanonicalHand } from "./lib/gto/preflop";
 import { calcBlockerScore, projectRangeToMatrix13x13 } from "./lib/gto/postflop";
 import { evaluate7Cards } from "./lib/pokerEvaluator";
 import {
@@ -587,11 +587,38 @@ function buildPostHandReview(
   const finalStageLabel = getReadableFinalStage(state);
   const bb = Math.max(state.config.bigBlind, 1);
 
-  const recapMd = [
+  // Always reveal the winning computer opponent's hand in the post-hand final review
+  const winningBot = !heroWon
+    ? state.players.find(
+        (p) => p.id !== HERO_ID && state.winnerIds.includes(p.id) && p.holeCards.length === 2
+      ) ?? null
+    : null;
+  const winningBotCardsStr = winningBot
+    ? winningBot.holeCards.map(formatCardEmoji).join(" ")
+    : null;
+  const winningBotEval =
+    winningBot && state.board.length >= 3
+      ? evaluate7Cards(winningBot.holeCards, state.board)
+      : null;
+  const winningBotHandDisplay = winningBotCardsStr
+    ? winningBotEval
+      ? `${winningBotCardsStr} (**${winningBotEval.rankName}**)`
+      : winningBotCardsStr
+    : null;
+
+  const recapLines = [
     `- **Hand #${state.handNumber}** (${state.config.mode === "6max" ? "6-Max Ring" : "1v1 Heads-Up"} · ${hero?.position ?? "Hero"})`,
     `- **Your Hand**: ${heroHandDisplay} | **Board**: ${boardStr}`,
-    `- **Outcome**: ${heroWon ? `Won $${heroPayout}` : `Winner: ${winnerNames || "Opponent"}`} · Final Stage: ${finalStageLabel} · Total EV Loss: \`-${totalEvLossBB.toFixed(2)} bb\``,
-  ].join("\n");
+  ];
+  if (winningBot && winningBotHandDisplay) {
+    recapLines.push(
+      `- **Winner's Hand (${winningBot.name})**: ${winningBotHandDisplay}`
+    );
+  }
+  recapLines.push(
+    `- **Outcome**: ${heroWon ? `Won $${heroPayout}` : `Winner: ${winnerNames || "Opponent"}`} · Final Stage: ${finalStageLabel} · Total EV Loss: \`-${totalEvLossBB.toFixed(2)} bb\``
+  );
+  const recapMd = recapLines.join("\n");
 
   const optimalSteps = steps.filter(
     (s) =>
@@ -668,7 +695,9 @@ function buildPostHandReview(
         : null;
     const winningHandName = state.payouts.find((p) => p.handName)?.handName;
     const heroHandText = heroEval?.rankName ? ` with **${heroEval.rankName}**` : "";
-    const villainHandText = winningHandName
+    const villainHandText = winningBotHandDisplay
+      ? ` holding ${winningBotHandDisplay}`
+      : winningHandName
       ? ` with **${winningHandName}**`
       : "";
     const actionVerb =
@@ -685,6 +714,41 @@ function buildPostHandReview(
     takeawayLines.push(
       `- **Bad Beat / Cooler (Right Play, Unlucky Result)**: You made the right GTO decision ${actionVerb} ${streetWord}${heroHandText}, and ${winnerNames || "your opponent"} simply showed up at the very top of their range${villainHandText}. Don't change a winning play because of one bad outcome — over many hands, playing this spot the exact same way makes money against all the worse hands they call with.`
     );
+  } else if (winningBot && winningBotHandDisplay) {
+    // Final Review accounting for the computer's revealed winning hand
+    const isPostflopReveal = Boolean(winningBotEval && state.board.length >= 3);
+    const preStrength = getHandStrengthScore(
+      toCanonicalHand([winningBot.holeCards[0], winningBot.holeCards[1]])
+    );
+    const isStrongValue = isPostflopReveal
+      ? (winningBotEval!.rankType >= 2 ||
+          (winningBotEval!.rankType === 1 && preStrength >= 60))
+      : preStrength >= 65;
+    const isLightOrBluff = isPostflopReveal
+      ? winningBotEval!.rankType === 0
+      : preStrength < 48;
+
+    if (hero?.folded) {
+      if (isStrongValue) {
+        takeawayLines.push(
+          `- **Opponent Reveal (${winningBot.name} had ${winningBotHandDisplay})**: They actually held strong value here. Even though you folded before showdown, seeing their cards confirms your discipline saved chips against the value part of their range.`
+        );
+      } else if (isLightOrBluff) {
+        takeawayLines.push(
+          `- **Opponent Reveal (${winningBot.name} had ${winningBotHandDisplay})**: They got through with a lighter hand / bluff this time! That's completely normal in GTO — opponents mix in bluffs so you can't fold everything, and if your fold was GTO-approved, don't start over-calling with weak hands just because they bluffed once.`
+        );
+      } else {
+        takeawayLines.push(
+          `- **Opponent Reveal (${winningBot.name} had ${winningBotHandDisplay})**: They held a playable mid-strength hand in their range. Use reveals like this to see what hands opponents bet or raise with here, while still judging your decision against their full range rather than one specific holding.`
+        );
+      }
+    } else {
+      takeawayLines.push(
+        `- **Opponent Reveal (${winningBot.name} had ${winningBotHandDisplay})**: At showdown they turned over ${
+          isStrongValue ? "the strong value side of their range" : "a hand that beat yours"
+        }. Review the spot above to see whether folding earlier or taking a smaller line saved EV against their overall value-to-bluff mix.`
+      );
+    }
   }
 
   // 2. Plain-English Priority Focus for the biggest leak (no raw solver debug strings!)
@@ -2190,6 +2254,10 @@ export default function App() {
                       );
                       const displayAmt = getDisplayPayoutAmount(tableState, pay);
                       const isHeroWin = winnerPl?.name === "You";
+                      const winnerCardsText =
+                        !isHeroWin && winnerPl && winnerPl.holeCards.length === 2
+                          ? winnerPl.holeCards.map(formatCardEmoji).join(" ")
+                          : null;
                       return (
                         <div
                           key={`${pay.playerId}-${idx}`}
@@ -2205,6 +2273,14 @@ export default function App() {
                               +${displayAmt}
                             </strong>
                           </span>
+                          {winnerCardsText && (
+                            <>
+                              <span className="text-amber-300/60">·</span>
+                              <span className="font-mono text-white">
+                                {winnerCardsText}
+                              </span>
+                            </>
+                          )}
                           {pay.handName && (
                             <>
                               <span className="text-amber-300/60">·</span>
@@ -2336,7 +2412,13 @@ export default function App() {
               const winnerHandDesc = winnerPayouts.find(
                 (pay) => pay.handName
               )?.handName;
-              const showCards = Boolean(p.holeCards && p.holeCards.length === 2);
+              const revealedCards =
+                p.holeCards && p.holeCards.length === 2
+                  ? p.holeCards
+                  : isWinner
+                  ? tableState.players.find((pl) => pl.id === p.id)?.holeCards ?? null
+                  : null;
+              const showCards = Boolean(revealedCards && revealedCards.length === 2);
               const actionPill = getSeatActionPill(
                 p,
                 heroPublicView.actionHistory,
@@ -2380,7 +2462,7 @@ export default function App() {
                     }`}
                   >
                     {showCards ? (
-                      p.holeCards!.map((c, idx) => (
+                      revealedCards!.map((c, idx) => (
                         <PlayingCard
                           key={idx}
                           card={c}
@@ -2491,7 +2573,11 @@ export default function App() {
                             (x) => x.id === pay.playerId
                           );
                           const displayAmt = getDisplayPayoutAmount(tableState, pay);
-                          return `${pl?.name ?? pay.playerId}: +$${displayAmt}${
+                          const botCards =
+                            pl && pl.id !== HERO_ID && pl.holeCards.length === 2
+                              ? ` [${pl.holeCards.map(formatCardEmoji).join(" ")}]`
+                              : "";
+                          return `${pl?.name ?? pay.playerId}: +$${displayAmt}${botCards}${
                             pay.handName ? ` (${pay.handName})` : ""
                           }`;
                         })

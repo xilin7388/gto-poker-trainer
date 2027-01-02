@@ -5,6 +5,7 @@ import type {
   HeroActionGrade,
 } from "../../../types";
 import type { PlayerActionInput, PublicGameView } from "../../engine/types";
+import { getHandStrengthScore, toCanonicalHand } from "../preflop";
 import { evaluateGTOContext } from "./gtoService";
 
 function resolveMatchedAction(
@@ -137,6 +138,23 @@ export function gradeHeroAction(
     typeof gto.evByActionBB.RAISE === "number"
   ) {
     heroEV = gto.evByActionBB.RAISE;
+  } else if (
+    heroAction.action === "LIMP" &&
+    view.stage === "PREFLOP" &&
+    view.toCall > 0 &&
+    view.toCall <= bb * 0.5
+  ) {
+    // Cheap 0.5bb Small Blind complete: real raked 6-Max solver EV loss is ~0.06-0.16bb
+    // depending on hand playability (not a flat 0.25bb early-position limp penalty).
+    const strength =
+      view.viewerHoleCards && view.viewerHoleCards.length === 2
+        ? getHandStrengthScore(
+            toCanonicalHand([view.viewerHoleCards[0], view.viewerHoleCards[1]])
+          )
+        : 35;
+    const weakness = Math.max(0.15, Math.min(1, (85 - strength) / 85));
+    const sbLimpLossBB = Number((0.06 + weakness * 0.1).toFixed(2));
+    heroEV = bestEV - sbLimpLossBB;
   } else {
     // Estimate EV penalty from frequency gap when action is absent from tree
     heroEV = bestEV - Math.max(0.25, potBB * 0.08 * (1 - actionFrequency));

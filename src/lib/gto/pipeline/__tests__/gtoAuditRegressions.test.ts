@@ -628,4 +628,38 @@ describe("1,000-Hand Headless Fuzz & GTO Invariant Simulation (500 6-Max + 500 1
     expect(sum).toBeGreaterThanOrEqual(99);
     expect(sum).toBeLessThanOrEqual(101);
   });
+
+  it("6-Max SB vs BB Q7o limp scales 0.5bb complete EV loss realistically (<=0.14bb) and avoids 'multiway pot' copy", () => {
+    let state = createTableState({
+      mode: "6max",
+      smallBlind: 1,
+      bigBlind: 2,
+      startingStack: 180,
+      seed: 7878,
+    });
+    state = startNewHand(state, 7878);
+    // Fold UTG, HJ, CO, BTN so it's folded to SB vs BB
+    for (let i = 0; i < 4; i++) {
+      const actor = state.players[state.activePlayerIndex];
+      state = applyAction(state, { playerId: actor.id, action: "FOLD" });
+    }
+    const sbPlayer = state.players[state.activePlayerIndex];
+    expect(sbPlayer.position).toBe("SB");
+    // Give SB Q♣ 7♦
+    const patched: TableState = {
+      ...state,
+      players: state.players.map((p) =>
+        p.id === sbPlayer.id ? { ...p, holeCards: [c("QC"), c("7D")] } : p
+      ),
+    };
+    const sbView = getPublicGameView(patched, sbPlayer.id);
+    const gto = evaluateGTOContext(sbView, { seed: 7878 });
+    const limpInput = { playerId: sbPlayer.id, action: "LIMP" as ActionType, amount: 2 };
+    const grade = gradeHeroAction(sbView, limpInput, gto, { strictness: "beginner" });
+    expect(grade.evLossBB).toBeGreaterThan(0);
+    expect(grade.evLossBB).toBeLessThanOrEqual(0.14);
+
+    const coaching = buildPlainEnglishCoaching(sbView, limpInput, gto, grade);
+    expect(coaching.headline).not.toContain("multiway pot");
+  });
 });
